@@ -123,7 +123,7 @@ app/src/main/java/com/truecoloros/app/
 
 ### Contributors
 
-* [**@lemiion**](https://github.com/lemiion) — contributions and feedback during development
+* [**@lemiion**](https://github.com/lemiion) — UI design and refinement
 
 ### Built with
 
