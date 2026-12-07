@@ -121,6 +121,12 @@ app/src/main/java/com/truecoloros/app/
 
 ## Credits
 
+### Contributors
+
+* [**@lemiion**](https://github.com/lemiion) — contributions and feedback during development
+
+### Built with
+
 * [Miuix](https://github.com/compose-miuix-ui/miuix) — Compose design system
 * [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — liquid glass backdrop
 * [Shizuku](https://github.com/RikkaApps/Shizuku) — ADB-level shell without root
