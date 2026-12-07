@@ -42,12 +42,6 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 * **Restart SystemUI** button applies blur changes instantly, without a reboot.
 * Every action tells you when it is session-only, and an inline dialog offers the grant flow if access is missing.
 
-### Settings
-
-* Auto-refresh on open, apply-on-tap, **Shell access mode** (Auto / Shizuku / Root), live Shizuku and root status.
-* **Theme**: follow system / light / dark, Monet, per-key accent colour, blur intensity, liquid glass.
-* **Device**: model, build, security patch, active tweaks, and specs **read from the phone itself** (memory, storage, display, chipset, battery) — nothing hardcoded.
-
 ## What it changes
 
 | Feature | Key | Value | Survives reboot |
