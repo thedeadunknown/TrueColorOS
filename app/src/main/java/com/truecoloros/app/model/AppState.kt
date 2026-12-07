@@ -1,0 +1,104 @@
+package com.truecoloros.app.model
+
+import com.truecoloros.app.access.RootStatus
+import com.truecoloros.app.data.AnimSettings
+import com.truecoloros.app.data.DeviceInfo
+
+enum class AccessMode(val label: String) {
+    AUTO("Auto"),
+    SHIZUKU("Shizuku"),
+    ROOT("Root"),
+}
+
+enum class AodPower {
+    UNKNOWN,
+    OFF,
+    PARTIAL,
+    ON,
+}
+
+enum class ShizukuStatus {
+    CHECKING,
+    NOT_INSTALLED,
+    NOT_RUNNING,
+    PERMISSION_REQUIRED,
+    AUTHORIZED,
+}
+
+/** True while AOD cannot be toggled because no access is granted yet. */
+val AodUiState.needsAccess: Boolean
+    get() = when (accessMode) {
+        AccessMode.SHIZUKU -> shizukuStatus != ShizukuStatus.AUTHORIZED
+        AccessMode.ROOT -> rootStatus != RootStatus.GRANTED
+        AccessMode.AUTO -> shizukuStatus != ShizukuStatus.AUTHORIZED && rootStatus != RootStatus.GRANTED
+    }
+
+/** Home button caption while access is missing; Shizuku is asked first, root second. */
+val AodUiState.grantLabel: String
+    get() = when (accessMode) {
+        AccessMode.SHIZUKU -> "Grant Shizuku access"
+        AccessMode.ROOT -> "Grant root access"
+        AccessMode.AUTO -> "Grant Shizuku or root"
+    }
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("Follow system"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+data class KeyColorOption(
+    val name: String,
+    val argb: Int,
+)
+
+val KeyColorOptions = listOf(
+    KeyColorOption("Default", 0),
+    KeyColorOption("Blue", 0xFF3182F6.toInt()),
+    KeyColorOption("Green", 0xFF29A857.toInt()),
+    KeyColorOption("Purple", 0xFF8B5CF6.toInt()),
+    KeyColorOption("Amber", 0xFFE58E26.toInt()),
+    KeyColorOption("Red", 0xFFE5484D.toInt()),
+    KeyColorOption("Teal", 0xFF14A39A.toInt()),
+)
+
+data class Notice(
+    val text: String,
+    val isError: Boolean = false,
+)
+
+data class AodUiState(
+    val accessMode: AccessMode = AccessMode.AUTO,
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.CHECKING,
+    val shizukuUid: String? = null,
+    val rootStatus: RootStatus = RootStatus.UNKNOWN,
+    val power: AodPower = AodPower.UNKNOWN,
+    val aodValues: Map<String, String?> = emptyMap(),
+    val fullScreenAod: Boolean = true,
+    val allDayPanoramic: Boolean = true,
+    // Blur & Anims prop state
+    val animLevelRaw: String = "",
+    val animLevelApplied: AnimSettings.Level? = null,
+    val animLevelSelected: AnimSettings.Level = AnimSettings.Level.FLAGSHIP,
+    val autoRefreshOnOpen: Boolean = true,
+    val instantAnimApply: Boolean = false,
+    val ccGlassBlur: Boolean = false,
+    val liveAlertBlur: Boolean = false,
+    val restartPending: Boolean = false,
+    /** A Blurs action was blocked because no Shizuku/root access is granted. */
+    val restartNeedsAccess: Boolean = false,
+    // Appearance / KernelSU Theme state
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val monetEnabled: Boolean = false,
+    val keyColor: Int = 0,
+    val blurEnabled: Boolean = true,
+    val blurIntensity: Int = 4,
+    val liquidGlassEnabled: Boolean = true,
+    // Device & status
+    val device: DeviceInfo = DeviceInfo(),
+    val busy: Boolean = false,
+    val busyText: String = "",
+    val notice: Notice? = null,
+) {
+    val isOn: Boolean get() = power == AodPower.ON
+}

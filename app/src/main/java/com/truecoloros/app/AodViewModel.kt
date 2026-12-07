@@ -1,0 +1,856 @@
+package com.truecoloros.app
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.truecoloros.app.access.PropReader
+import com.truecoloros.app.access.RootBridge
+import com.truecoloros.app.access.RootShellAccess
+import com.truecoloros.app.access.RootStatus
+import com.truecoloros.app.access.ShellAccess
+import com.truecoloros.app.access.ShizukuBridge
+import com.truecoloros.app.access.ShizukuShellAccess
+import com.truecoloros.app.data.AnimSettings
+import com.truecoloros.app.data.AodSettings
+import com.truecoloros.app.data.DeviceInfoReader
+import com.truecoloros.app.data.MemoryStore
+import com.truecoloros.app.model.AccessMode
+import com.truecoloros.app.model.AodPower
+import com.truecoloros.app.model.AodUiState
+import com.truecoloros.app.model.Notice
+import com.truecoloros.app.model.ShizukuStatus
+import com.truecoloros.app.model.ThemeMode
+import com.truecoloros.app.model.grantLabel
+import com.truecoloros.app.model.needsAccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
+
+class AodViewModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val shizukuAccess = ShizukuShellAccess()
+    private val rootAccess = RootShellAccess()
+    private val shellMutex = Mutex()
+    private var pendingApplyAod: Boolean? = null
+    private var pendingApplyProp: PendingPropAction? = null
+    private var pendingRestartSystemUi = false
+
+    /** A blur toggle the user asked for while no shell access was available. */
+    private data class PendingPropAction(
+        val enabled: Boolean,
+        val prop: String,
+        val enabledKey: String,
+        val backupKey: String,
+        val label: String,
+    )
+
+    var uiState by mutableStateOf(loadInitialState())
+        private set
+
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
+        if (code != SHIZUKU_REQUEST_CODE) return@OnRequestPermissionResultListener
+        viewModelScope.launch {
+            val granted = result == PackageManager.PERMISSION_GRANTED
+            updateShizukuStatus()
+            if (granted) {
+                runPendingActions("Shizuku access granted.")
+            } else {
+                pendingApplyAod = null
+                pendingApplyProp = null
+                pendingRestartSystemUi = false
+                uiState = uiState.copy(restartNeedsAccess = false)
+                setNotice("Shizuku permission was denied.", isError = true)
+            }
+        }
+    }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        viewModelScope.launch {
+            updateShizukuStatus()
+            if (uiState.autoRefreshOnOpen) refreshAll()
+        }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        viewModelScope.launch {
+            updateShizukuStatus()
+        }
+    }
+
+    init {
+        runCatching {
+            Shizuku.addRequestPermissionResultListener(permissionListener)
+            Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+            Shizuku.addBinderDeadListener(binderDeadListener)
+        }
+        loadDeviceInfo()
+        updateShizukuStatus()
+        if (uiState.autoRefreshOnOpen) {
+            refreshAll()
+        } else {
+            readAnimLevel()
+        }
+    }
+
+    override fun onCleared() {
+        runCatching {
+            Shizuku.removeRequestPermissionResultListener(permissionListener)
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
+        }
+        super.onCleared()
+    }
+
+    private fun loadInitialState(): AodUiState {
+        val fullScreen = prefs.getBoolean(PREF_FULL_SCREEN, true)
+        val allDay = prefs.getBoolean(PREF_ALL_DAY, true)
+        val cached = if (MemoryStore.hasCached(appContext)) MemoryStore.load(appContext) else emptyMap()
+        val power = if (cached.isNotEmpty()) evaluatePower(cached, fullScreen, allDay) else AodPower.UNKNOWN
+        val accessMode = runCatching {
+            AccessMode.valueOf(prefs.getString(PREF_ACCESS_MODE, AccessMode.AUTO.name) ?: AccessMode.AUTO.name)
+        }.getOrDefault(AccessMode.AUTO)
+        val themeMode = runCatching {
+            ThemeMode.valueOf(prefs.getString(PREF_THEME_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+
+        return AodUiState(
+            accessMode = accessMode,
+            power = power,
+            aodValues = cached,
+            fullScreenAod = fullScreen,
+            allDayPanoramic = allDay,
+            autoRefreshOnOpen = prefs.getBoolean(PREF_AUTO_REFRESH, true),
+            instantAnimApply = prefs.getBoolean(PREF_INSTANT_ANIM, false),
+            ccGlassBlur = prefs.getBoolean(PREF_CC_GLASS, false),
+            liveAlertBlur = prefs.getBoolean(PREF_LIVE_ALERT, false),
+            restartPending = prefs.getBoolean(PREF_RESTART_PENDING, false),
+            themeMode = themeMode,
+            monetEnabled = prefs.getBoolean(PREF_MONET, false),
+            keyColor = prefs.getInt(PREF_KEY_COLOR, 0),
+            blurEnabled = prefs.getBoolean(PREF_BLUR, true),
+            blurIntensity = prefs.getInt(PREF_BLUR_INTENSITY, DEFAULT_BLUR_INTENSITY)
+                .coerceIn(MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY),
+            liquidGlassEnabled = prefs.getBoolean(PREF_LIQUID_GLASS, true),
+        )
+    }
+
+    private fun loadDeviceInfo() {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { DeviceInfoReader.read(appContext) }
+            uiState = uiState.copy(device = info)
+        }
+    }
+
+    fun dismissNotice() {
+        uiState = uiState.copy(notice = null)
+    }
+
+    private fun setNotice(text: String, isError: Boolean = false) {
+        uiState = uiState.copy(notice = Notice(text, isError))
+    }
+
+    private fun setBusy(busy: Boolean, text: String = "") {
+        uiState = uiState.copy(busy = busy, busyText = if (busy) text else "")
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(PREF_THEME_MODE, mode.name).apply()
+        uiState = uiState.copy(themeMode = mode)
+    }
+
+    fun setMonetEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_MONET, enabled).apply()
+        uiState = uiState.copy(monetEnabled = enabled)
+    }
+
+    fun setKeyColor(argb: Int) {
+        prefs.edit().putInt(PREF_KEY_COLOR, argb).apply()
+        uiState = uiState.copy(keyColor = argb)
+    }
+
+    fun setBlurEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_BLUR, enabled).apply()
+        uiState = uiState.copy(blurEnabled = enabled)
+    }
+
+    fun setBlurIntensity(dp: Int) {
+        val clamped = dp.coerceIn(MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY)
+        prefs.edit().putInt(PREF_BLUR_INTENSITY, clamped).apply()
+        uiState = uiState.copy(blurIntensity = clamped)
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_LIQUID_GLASS, enabled).apply()
+        uiState = uiState.copy(liquidGlassEnabled = enabled)
+    }
+
+    fun setAutoRefreshOnOpen(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_AUTO_REFRESH, enabled).apply()
+        uiState = uiState.copy(autoRefreshOnOpen = enabled)
+    }
+
+    fun setInstantAnimApply(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_INSTANT_ANIM, enabled).apply()
+        uiState = uiState.copy(instantAnimApply = enabled)
+    }
+
+    fun setAccessMode(mode: AccessMode) {
+        prefs.edit().putString(PREF_ACCESS_MODE, mode.name).apply()
+        uiState = uiState.copy(accessMode = mode)
+    }
+
+    fun setFullScreenAod(fullScreen: Boolean) {
+        prefs.edit().putBoolean(PREF_FULL_SCREEN, fullScreen).apply()
+        uiState = uiState.copy(fullScreenAod = fullScreen)
+        // This switch owns Setting_AodState only; panoramic keys stay untouched.
+        if (uiState.isOn) {
+            writeAodSetting(AodSettings.MASTER_KEY, AodSettings.masterValue(fullScreen), keepPanoramic = true)
+        }
+    }
+
+    private fun writeAodSetting(key: String, value: String, keepPanoramic: Boolean) {
+        if (uiState.busy) return
+        viewModelScope.launch { performWriteSetting(key, value, keepPanoramic) }
+    }
+
+    private suspend fun performWriteSetting(key: String, value: String, keepPanoramic: Boolean) =
+        shellMutex.withLock {
+            setBusy(true, "Updating AOD settings…")
+            val access = resolveShellForAod(allowPrompt = true)
+            if (access == null) {
+                setBusy(false)
+                updateShizukuStatus()
+                setNotice(noAccessNotice(), isError = true)
+                return@withLock
+            }
+            val panoramicBefore = if (keepPanoramic) readAodValues(access)[AodSettings.PANORAMIC_KEY] else null
+            val res = access.execute("settings put secure $key $value")
+            if (!res.isSuccess) {
+                setBusy(false)
+                setNotice("${access.label} command failed: ${res.output.take(120)}", isError = true)
+                return@withLock
+            }
+            // ColorOS zeroes panoramic_aod_enable whenever the master switch moves.
+            // Put the user's own value back so this toggle touches nothing but Setting_AodState.
+            if (keepPanoramic && panoramicBefore == "1" &&
+                readAodValues(access)[AodSettings.PANORAMIC_KEY] != "1"
+            ) {
+                access.execute("settings put secure ${AodSettings.PANORAMIC_KEY} 1")
+            }
+            val values = readAodValues(access)
+            setBusy(false)
+            if (values.isEmpty()) {
+                setNotice("Key written, but reading back failed. Tap Refresh.", isError = true)
+                return@withLock
+            }
+            MemoryStore.save(appContext, values)
+            uiState = uiState.copy(
+                aodValues = values,
+                power = evaluatePower(values, uiState.fullScreenAod, uiState.allDayPanoramic),
+            )
+        }
+
+    fun setAllDayPanoramic(allDay: Boolean) {
+        prefs.edit().putBoolean(PREF_ALL_DAY, allDay).apply()
+        uiState = uiState.copy(allDayPanoramic = allDay)
+        // This switch owns the all-day key only.
+        if (uiState.isOn) {
+            writeAodSetting(AodSettings.ALL_DAY_KEY, if (allDay) "1" else "0", keepPanoramic = false)
+        }
+    }
+
+    fun updateShizukuStatus() {
+        val status = when {
+            ShizukuBridge.isAuthorized() -> ShizukuStatus.AUTHORIZED
+            ShizukuBridge.isRunning() -> ShizukuStatus.PERMISSION_REQUIRED
+            ShizukuBridge.isInstalled(appContext) -> ShizukuStatus.NOT_RUNNING
+            else -> ShizukuStatus.NOT_INSTALLED
+        }
+        uiState = uiState.copy(
+            shizukuStatus = status,
+            shizukuUid = ShizukuBridge.uidLabel(),
+        )
+    }
+
+    fun requestShizukuPermission() {
+        updateShizukuStatus()
+        when (uiState.shizukuStatus) {
+            ShizukuStatus.AUTHORIZED -> {
+                setNotice("Shizuku is already authorized.")
+                refreshAll()
+            }
+            ShizukuStatus.PERMISSION_REQUIRED -> {
+                val ok = ShizukuBridge.requestPermission(SHIZUKU_REQUEST_CODE)
+                setNotice(
+                    if (ok) "Approve the Shizuku permission prompt to continue."
+                    else "Could not open the Shizuku permission prompt.",
+                    isError = !ok,
+                )
+            }
+            ShizukuStatus.NOT_RUNNING -> {
+                openShizukuManager()
+                setNotice("Start Shizuku, then return and tap Shizuku again.")
+            }
+            ShizukuStatus.NOT_INSTALLED -> openShizukuDownload()
+            ShizukuStatus.CHECKING -> setNotice("Checking Shizuku status…")
+        }
+    }
+
+    private fun openShizukuManager() {
+        val pkg = ShizukuBridge.managerPackage(appContext) ?: return
+        val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return
+        runCatching { appContext.startActivity(intent) }
+            .onFailure { setNotice("Could not open Shizuku.", isError = true) }
+    }
+
+    private fun openShizukuDownload() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { appContext.startActivity(intent) }
+            .onFailure { setNotice("Install Shizuku from shizuku.rikka.app.", isError = true) }
+    }
+
+    /**
+     * Home button while no access is granted: ask Shizuku first, fall back to root.
+     * Never redirects to a download page, and the queued toggle applies on success.
+     */
+    fun grantAccess() {
+        if (uiState.busy) return
+        updateShizukuStatus()
+        when {
+            uiState.accessMode == AccessMode.ROOT ->
+                grantRoot("No su found. Root this device, then tap again.")
+            uiState.shizukuStatus == ShizukuStatus.AUTHORIZED -> {
+                pendingApplyAod = null
+                refreshAll()
+            }
+            uiState.shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> {
+                if (pendingApplyAod == null) pendingApplyAod = !uiState.isOn
+                requestShizukuPermission()
+            }
+            uiState.shizukuStatus == ShizukuStatus.NOT_RUNNING -> {
+                if (pendingApplyAod == null) pendingApplyAod = !uiState.isOn
+                openShizukuManager()
+                setNotice("Start Shizuku, then tap again.")
+            }
+            uiState.accessMode == AccessMode.SHIZUKU ->
+                setNotice("Shizuku is not installed. Install and start it, then tap again.")
+            else -> grantRoot("Neither Shizuku nor root is available. Install Shizuku or root this device, then tap again.")
+        }
+    }
+
+    /** After access arrives, replay whatever the user asked for while it was missing. */
+    private suspend fun runPendingActions(grantedMessage: String) {
+        val aodPending = pendingApplyAod
+        val propPending = pendingApplyProp
+        val restartQueued = pendingRestartSystemUi
+        pendingApplyAod = null
+        pendingApplyProp = null
+        pendingRestartSystemUi = false
+        uiState = uiState.copy(restartNeedsAccess = false)
+
+        if (aodPending != null) {
+            setNotice("$grantedMessage Applying AOD settings.")
+            performApplyAod(aodPending)
+            return
+        }
+        if (propPending != null) {
+            setNotice("$grantedMessage Applying ${propPending.label}.")
+            performDebugPropToggle(
+                enabled = propPending.enabled,
+                prop = propPending.prop,
+                enabledKey = propPending.enabledKey,
+                backupKey = propPending.backupKey,
+                label = propPending.label,
+            ) { state, _ -> applyPropState(propPending.prop, state) }
+            return
+        }
+        if (restartQueued) {
+            setNotice("$grantedMessage Restarting SystemUI.")
+            restartSystemUi()
+            return
+        }
+        setNotice(grantedMessage)
+        refreshAll()
+    }
+
+    private fun applyPropState(prop: String, enabled: Boolean) {
+        uiState = when (prop) {
+            CC_BLUR_PROP -> uiState.copy(ccGlassBlur = enabled)
+            LIVE_ALERT_PROP -> uiState.copy(liveAlertBlur = enabled)
+            else -> uiState
+        }
+    }
+
+    fun grantRoot(noSuMessage: String = "su was not found on this device.") {
+        if (uiState.busy) return
+        viewModelScope.launch {
+            setBusy(true, "Requesting root…")
+            val status = RootBridge.probe()
+            uiState = uiState.copy(rootStatus = status)
+            setBusy(false)
+            when (status) {
+                RootStatus.GRANTED -> runPendingActions("Root access granted.")
+
+                RootStatus.DENIED -> setNotice("Root access was denied.", isError = true)
+                RootStatus.NOT_AVAILABLE -> setNotice(noSuMessage, isError = true)
+                RootStatus.UNKNOWN -> Unit
+            }
+        }
+    }
+
+    fun refreshAll() {
+        updateShizukuStatus()
+        readAnimLevel()
+        refreshAodSettings()
+    }
+
+    private suspend fun resolveShellForAod(allowPrompt: Boolean): ShellAccess? {
+        updateShizukuStatus()
+        return when (uiState.accessMode) {
+            AccessMode.SHIZUKU -> {
+                if (uiState.shizukuStatus == ShizukuStatus.AUTHORIZED) shizukuAccess
+                else {
+                    if (allowPrompt) requestShizukuPermission()
+                    null
+                }
+            }
+            AccessMode.ROOT -> {
+                if (uiState.rootStatus == RootStatus.GRANTED) rootAccess
+                else {
+                    val status = RootBridge.probe()
+                    uiState = uiState.copy(rootStatus = status)
+                    if (status == RootStatus.GRANTED) rootAccess else null
+                }
+            }
+            AccessMode.AUTO -> {
+                if (uiState.shizukuStatus == ShizukuStatus.AUTHORIZED) {
+                    shizukuAccess
+                } else if (uiState.rootStatus == RootStatus.GRANTED) {
+                    rootAccess
+                } else {
+                    val probed = RootBridge.probe()
+                    uiState = uiState.copy(rootStatus = probed)
+                    if (probed == RootStatus.GRANTED) {
+                        rootAccess
+                    } else {
+                        if (allowPrompt && uiState.shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+                            ShizukuBridge.requestPermission(SHIZUKU_REQUEST_CODE)
+                        }
+                        null
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshAodSettings() {
+        viewModelScope.launch {
+            shellMutex.withLock {
+                val access = resolveShellForAod(allowPrompt = false) ?: return@withLock
+                val values = readAodValues(access)
+                if (values.isNotEmpty()) {
+                    MemoryStore.save(appContext, values)
+                    val power = evaluatePower(values, uiState.fullScreenAod, uiState.allDayPanoramic)
+                    uiState = uiState.copy(aodValues = values, power = power)
+                }
+            }
+        }
+    }
+
+    /** Explains the missing access instead of a dead-end error. */
+    private fun noAccessNotice(): String =
+        if (uiState.needsAccess) "${uiState.grantLabel} to change AOD settings."
+        else "Shell access dropped. Reconnect Shizuku or root, then try again."
+
+    fun toggleAod() {
+        if (uiState.busy) return
+        applyAod(!uiState.isOn)
+    }
+
+    private fun applyAod(enabled: Boolean) {
+        if (uiState.busy) return
+        viewModelScope.launch { performApplyAod(enabled) }
+    }
+
+    private suspend fun performApplyAod(enabled: Boolean) = shellMutex.withLock {
+        setBusy(true, if (enabled) "Enabling Always on Display…" else "Disabling Always on Display…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            pendingApplyAod = enabled
+            setBusy(false)
+            updateShizukuStatus()
+            setNotice(noAccessNotice(), isError = true)
+            return@withLock
+        }
+
+        val pairs = if (enabled) {
+            AodSettings.enablePairs(uiState.fullScreenAod, uiState.allDayPanoramic)
+        } else {
+            AodSettings.disablePairs
+        }
+
+        val cmd = pairs.joinToString("; ") { (k, v) -> "settings put secure $k $v" }
+        val writeRes = access.execute(cmd)
+        if (!writeRes.isSuccess) {
+            setBusy(false)
+            setNotice("${access.label} command failed: ${writeRes.output.take(120)}", isError = true)
+            return@withLock
+        }
+
+        val readBack = readAodValues(access)
+        if (readBack.isEmpty()) {
+            setBusy(false)
+            setNotice("Settings written, but reading back failed. Tap Refresh.", isError = true)
+            return@withLock
+        }
+
+        MemoryStore.save(appContext, readBack)
+        val power = evaluatePower(readBack, uiState.fullScreenAod, uiState.allDayPanoramic)
+        uiState = uiState.copy(aodValues = readBack, power = power)
+        setBusy(false)
+
+        val mismatch = pairs.count { (k, expected) -> readBack[k] != expected }
+        if (enabled) {
+            if (mismatch == 0) {
+                val modeTxt = if (uiState.fullScreenAod) "full screen" else "partial screen"
+                setNotice("Always on Display enabled ($modeTxt). All 6 secure keys verified.")
+            } else {
+                setNotice("$mismatch key(s) kept an unexpected value. Tap Refresh to verify.", isError = true)
+            }
+        } else {
+            if (mismatch == 0) {
+                setNotice("Always on Display disabled. All 6 AOD keys reset to 0.")
+            } else {
+                setNotice("AOD disabled, but $mismatch key(s) did not reset.", isError = true)
+            }
+        }
+    }
+
+    private suspend fun readAodValues(access: ShellAccess): Map<String, String?> {
+        val cmd = AodSettings.entries.joinToString("; ") { entry ->
+            "printf '${entry.key}='; settings get secure ${entry.key}"
+        }
+        val res = access.execute(cmd)
+        if (!res.isSuccess) return emptyMap()
+        val map = linkedMapOf<String, String?>()
+        res.output.lines().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                val key = line.substring(0, idx).trim()
+                val rawVal = line.substring(idx + 1).trim()
+                map[key] = if (rawVal.isEmpty() || rawVal == "null") null else rawVal
+            }
+        }
+        return map
+    }
+
+    private fun evaluatePower(
+        values: Map<String, String?>,
+        fullScreen: Boolean,
+        allDay: Boolean,
+    ): AodPower {
+        if (values.isEmpty()) return AodPower.UNKNOWN
+        val expectedOn = AodSettings.enablePairs(fullScreen, allDay)
+        val onMatches = expectedOn.count { (k, v) -> values[k] == v }
+        if (onMatches == expectedOn.size) return AodPower.ON
+        val master = values[AodSettings.MASTER_KEY]
+        if (master == "1" || master == "2") {
+            return if (values[AodSettings.LOCAL_KEY] == "1") AodPower.ON else AodPower.PARTIAL
+        }
+        val anyNonZero = AodSettings.entries.any { entry ->
+            val v = values[entry.key]
+            v != null && v != "0"
+        }
+        return if (anyNonZero) AodPower.PARTIAL else AodPower.OFF
+    }
+
+    fun readAnimLevel() {
+        viewModelScope.launch {
+            val raw = PropReader.getprop(AnimSettings.PROP_KEY)
+            val parsed = AnimSettings.Level.fromValue(raw)
+            val ccRaw = PropReader.getprop(CC_BLUR_PROP)
+            val liveRaw = PropReader.getprop(LIVE_ALERT_PROP)
+            uiState = uiState.copy(
+                animLevelRaw = raw,
+                animLevelApplied = parsed,
+                animLevelSelected = parsed ?: uiState.animLevelSelected,
+                ccGlassBlur = ccRaw == "1",
+                liveAlertBlur = liveRaw == "1",
+            )
+        }
+    }
+
+    fun selectAnimLevel(level: AnimSettings.Level) {
+        uiState = uiState.copy(animLevelSelected = level)
+        if (uiState.instantAnimApply) applyAnimLevel(level)
+    }
+
+    fun applySelectedAnimLevel() {
+        applyAnimLevel(uiState.animLevelSelected)
+    }
+
+    private fun applyAnimLevel(level: AnimSettings.Level) {
+        if (uiState.busy) return
+        viewModelScope.launch {
+            shellMutex.withLock {
+                setBusy(true, "Applying ${AnimSettings.PROP_KEY} = ${level.value}…")
+                // A persist.sys property can only be written by su; Shizuku's shell uid is refused.
+                val rootOk = when {
+                    uiState.accessMode == AccessMode.SHIZUKU -> false
+                    uiState.rootStatus == RootStatus.GRANTED -> true
+                    else -> {
+                        val probed = RootBridge.probe()
+                        uiState = uiState.copy(rootStatus = probed)
+                        probed == RootStatus.GRANTED
+                    }
+                }
+
+                if (!rootOk) {
+                    setBusy(false)
+                    val shizukuTried = uiState.accessMode == AccessMode.SHIZUKU || ShizukuBridge.isAuthorized()
+                    setNotice(
+                        if (shizukuTried) {
+                            "Failed to change the animation level with Shizuku. Root access is required."
+                        } else {
+                            "Root access is required to change the animation level."
+                        },
+                        isError = true,
+                    )
+                    return@withLock
+                }
+
+                val access: ShellAccess = rootAccess
+
+                val cmd = "setprop ${AnimSettings.PROP_KEY} ${level.value}"
+                val result = access.execute(cmd)
+                val verify = PropReader.getprop(AnimSettings.PROP_KEY)
+                val parsed = AnimSettings.Level.fromValue(verify)
+                uiState = uiState.copy(
+                    animLevelRaw = verify,
+                    animLevelApplied = parsed,
+                    animLevelSelected = parsed ?: level,
+                )
+                setBusy(false)
+
+                if (result.isSuccess && verify == level.value) {
+                    setNotice("Applied ${AnimSettings.PROP_KEY} = ${level.value} (${level.shortName}).")
+                } else if (!result.isSuccess) {
+                    setNotice("Root could not change the animation level: ${result.output.take(120)}", isError = true)
+                } else {
+                    setNotice(
+                        "Property readback was '${verify.ifBlank { "empty" }}'. Root (su) may be required.",
+                        isError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Debug property toggles (glass blur + live alert blur) ----
+
+    fun setControlCenterGlassBlur(enabled: Boolean) = setDebugPropToggle(
+        enabled = enabled,
+        prop = CC_BLUR_PROP,
+        enabledKey = PREF_CC_GLASS,
+        backupKey = PREF_CC_BACKUP,
+        label = "Glass blur",
+    ) { state, pending ->
+        uiState = uiState.copy(ccGlassBlur = state)
+        // Queue the write so granting access finishes what the user asked for.
+        pendingApplyProp = if (pending) PendingPropAction(enabled, CC_BLUR_PROP, PREF_CC_GLASS, PREF_CC_BACKUP, "Glass blur") else null
+    }
+
+    fun setLiveAlertBlur(enabled: Boolean) = setDebugPropToggle(
+        enabled = enabled,
+        prop = LIVE_ALERT_PROP,
+        enabledKey = PREF_LIVE_ALERT,
+        backupKey = PREF_LIVE_ALERT_BACKUP,
+        label = "Live alert blur",
+    ) { state, pending ->
+        uiState = uiState.copy(liveAlertBlur = state)
+        pendingApplyProp = if (pending) PendingPropAction(enabled, LIVE_ALERT_PROP, PREF_LIVE_ALERT, PREF_LIVE_ALERT_BACKUP, "Live alert blur") else null
+    }
+
+    private fun setDebugPropToggle(
+        enabled: Boolean,
+        prop: String,
+        enabledKey: String,
+        backupKey: String,
+        label: String,
+        applyState: (Boolean, Boolean) -> Unit,
+    ) {
+        if (uiState.busy) return
+        viewModelScope.launch { performDebugPropToggle(enabled, prop, enabledKey, backupKey, label, applyState) }
+    }
+
+    private suspend fun performDebugPropToggle(
+        enabled: Boolean,
+        prop: String,
+        enabledKey: String,
+        backupKey: String,
+        label: String,
+        applyState: (Boolean, Boolean) -> Unit,
+    ) = shellMutex.withLock {
+        setBusy(true, if (enabled) "Enabling $label…" else "Restoring $label…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            setBusy(false)
+            updateShizukuStatus()
+            applyState(false, true)
+            return@withLock
+        }
+        if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        if (!enabled) {
+            val backup = if (prefs.contains(backupKey)) prefs.getString(backupKey, "").orEmpty() else null
+            // No snapshot means the app never set the key: fall back to an explicit off value.
+            val value = backup ?: "0"
+            val cmd = if (value.isEmpty()) "setprop $prop ''" else "setprop $prop $value"
+            val result = access.execute(cmd)
+            prefs.edit()
+                .remove(backupKey)
+                .putBoolean(enabledKey, false)
+                .putBoolean(PREF_RESTART_PENDING, true)
+                .apply()
+            applyState(false, false)
+            uiState = uiState.copy(restartPending = true)
+            setBusy(false)
+            if (result.isSuccess) {
+                setNotice("$label off. Key restored to ${if (value.isEmpty()) "unset" else value}. Restart SystemUI to apply it.")
+            } else {
+                setNotice("Could not restore the key: ${result.output.take(120)}", isError = true)
+            }
+            return@withLock
+        }
+
+        // Remember what was there so turning the switch off can put it back.
+        val backup = if (prefs.contains(backupKey)) {
+            prefs.getString(backupKey, "").orEmpty()
+        } else {
+            val current = access.execute("getprop $prop")
+            val value = if (current.isSuccess) current.output.trim() else ""
+            prefs.edit().putString(backupKey, value).apply()
+            value
+        }
+        val result = access.execute("setprop $prop 1")
+        if (!result.isSuccess) {
+            setBusy(false)
+            setNotice("Could not set $prop: ${result.output.take(120)}", isError = true)
+            return@withLock
+        }
+        val applied = access.execute("getprop $prop")
+        val ok = applied.isSuccess && applied.output.trim() == "1"
+        prefs.edit()
+            .putBoolean(enabledKey, ok)
+            .putBoolean(PREF_RESTART_PENDING, true)
+            .apply()
+        applyState(ok, false)
+        uiState = uiState.copy(restartPending = true)
+        setBusy(false)
+        if (ok) {
+            setNotice("$label on (was ${if (backup.isEmpty()) "unset" else backup}). Restart SystemUI to apply it.")
+        } else {
+            setNotice("The key did not change. Shizuku or Root access may be blocked.", isError = true)
+        }
+    }
+
+
+    fun restartSystemUi() {
+        if (uiState.busy) return
+        viewModelScope.launch {
+            shellMutex.withLock {
+                setBusy(true, "Restarting SystemUI…")
+                // Any working shell can kill SystemUI, so accept Shizuku as well as root.
+                val access = resolveShellForAod(allowPrompt = true)
+                if (access == null) {
+                    setBusy(false)
+                    updateShizukuStatus()
+                    pendingRestartSystemUi = true
+                    uiState = uiState.copy(restartNeedsAccess = true)
+                    setNotice("Root access is required to restart SystemUI. Reboot instead, or switch Shell access to Root/Auto.", isError = true)
+                    return@withLock
+                }
+                val result = access.execute("pkill -f com.android.systemui")
+                if (result.isSuccess) {
+                    pendingRestartSystemUi = false
+                    uiState = uiState.copy(restartNeedsAccess = false)
+                    prefs.edit().putBoolean(PREF_RESTART_PENDING, false).apply()
+                    uiState = uiState.copy(restartPending = false)
+                }
+                setBusy(false)
+                if (result.isSuccess) {
+                    setNotice("SystemUI restarted. The blur changes now take effect.")
+                } else {
+                    setNotice("Could not restart SystemUI: ${result.output.take(100)}", isError = true)
+                }
+            }
+        }
+    }
+
+    fun rebootSystem() {
+        if (uiState.busy) return
+        viewModelScope.launch {
+            shellMutex.withLock {
+                setBusy(true, "Rebooting…")
+                val status = if (uiState.rootStatus == RootStatus.GRANTED) {
+                    RootStatus.GRANTED
+                } else {
+                    RootBridge.probe().also { uiState = uiState.copy(rootStatus = it) }
+                }
+                if (status != RootStatus.GRANTED) {
+                    setBusy(false)
+                    setNotice("Root access is required to reboot.", isError = true)
+                    return@withLock
+                }
+                val res = rootAccess.execute("(svc power reboot || reboot) >/dev/null 2>&1 &")
+                // The device goes down almost immediately; only failures surface here.
+                setBusy(false)
+                setNotice("Rebooting… ${AnimSettings.PROP_KEY} applies fully after the restart.")
+                if (!res.isSuccess) {
+                    setNotice("Could not reboot: ${res.output.take(100)}", isError = true)
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "aod_preferences"
+        private const val SHIZUKU_REQUEST_CODE = 10042
+        private const val PREF_FULL_SCREEN = "aod_full_screen"
+        private const val PREF_ALL_DAY = "aod_all_day"
+        private const val PREF_ACCESS_MODE = "access_mode"
+        private const val PREF_THEME_MODE = "theme_mode"
+        private const val PREF_MONET = "monet_enabled"
+        private const val PREF_KEY_COLOR = "key_color"
+        private const val PREF_BLUR = "blur_enabled"
+        private const val PREF_BLUR_INTENSITY = "blur_intensity"
+        private const val DEFAULT_BLUR_INTENSITY = 4
+        private const val MIN_BLUR_INTENSITY = 2
+        private const val MAX_BLUR_INTENSITY = 20
+        private const val PREF_LIQUID_GLASS = "liquid_glass_enabled"
+        private const val PREF_AUTO_REFRESH = "auto_refresh_on_open"
+        private const val PREF_INSTANT_ANIM = "instant_anim_apply"
+        private const val PREF_CC_GLASS = "cc_glass_blur_enabled"
+        private const val PREF_CC_BACKUP = "cc_glass_blur_backup"
+        private const val PREF_LIVE_ALERT = "live_alert_blur_enabled"
+        private const val PREF_LIVE_ALERT_BACKUP = "live_alert_blur_backup"
+        private const val PREF_RESTART_PENDING = "sysui_restart_pending"
+        private const val CC_BLUR_PROP = "debug.systemui.gaussblur_level"
+        private const val LIVE_ALERT_PROP = "debug.systemui.anim_level"
+    }
+}
