@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "EnableAlwaysOnDisplay"
+rootProject.name = "TrueColorOS"
 include(":app")
