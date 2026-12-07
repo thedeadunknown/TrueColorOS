@@ -1,32 +1,136 @@
 # TrueColorOS
 
-Android utility for OnePlus devices (ColorOS / OxygenOS) built with Jetpack Compose, [Miuix](https://github.com/compose-miuix-ui/miuix), and [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass).
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+![Platform](https://img.shields.io/badge/Android-10%2B-3ddc84?logo=android&logoColor=white)
+![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)
+![Version](https://img.shields.io/badge/release-1.1.0-informational)
+
+**Flagship ColorOS features, unlocked on every OPlus device.**
+
+Real Gaussian blur, panoramic always-on display, stacked system animations — on ColorOS these are not hardware-locked, they are switched off behind a handful of hidden keys that the framework reads at boot. TrueColorOS flips those keys from an ordinary app, through **Shizuku** or **root**: no ROM port, no TWRP, no Magisk modules, no bootloader unlock.
+
+---
+
+## Why
+
+Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger and SystemUI that flagship models use. What differs is the configuration: OEMs gate the heavy blur pipeline and the panoramic AOD surface behind build-tier flags so the budget SKUs stay smooth and cool. If your device can render it, you can enable it — that is the whole idea.
+
 
 ## Features
 
-- **Always on Display** — toggles and verifies the six AOD secure settings (`Setting_AodState`, `Setting_AodState_Local`, `Setting_AodUserEnergySavingSet`, `panoramic_aod_enable`, `oplus_keyguard_panoramic_aod_support`, `oplus_keyguard_panoramic_aod_all_day_support`) with Full screen (`2`) and Partial (`1`) modes via **Shizuku** or **Root**; while none is granted the Home toggle becomes a **Grant Shizuku or root** action that asks Shizuku first and then root, without sending you to a download page.
-- **Animations (`persist.sys.oplus.anim_level`)** — read and configure the Oplus animation & blur tier via Shizuku or Root, plus a system reboot with a confirmation dialog (the new level fully applies after reboot):
-  - `1` — Flagship (full real-time Gaussian blur & animations)
-  - `2` — Midrange (balanced transitions & lighter blur)
-  - `3` — Low end (minimal animations, opaque surfaces)
-- **Blurs** — Control center glass blur and animations (`debug.systemui.gaussblur_level`) and live alert blur (`debug.systemui.anim_level`), each restoring its original value on turn-off, plus a **Restart SystemUI** action. When no access is granted, a dialog offers to grant it; otherwise it explains that the change lasts until the next reboot.
-- **Device** (`Settings › Device`) — model, OS build, security patch, active tweaks, and specs read from the device itself (memory, storage, display, chipset, battery).
-- **Miuix UI & Reflective Liquid Glass** — floating bottom navigation bar powered by `io.github.kyant0:backdrop` (`drawBackdrop`, `vibrancy`, `blur`, `lens` with chromatic aberration, specular `Highlight.Default`, and `DampedDragAnimation`), plus dedicated `Settings › Theme` controls (`Follow system / Light / Dark`, Monet, Blur with a 2–20 dp intensity slider, Liquid glass); the floating bottom bar is always on.
+### Always on Display
 
-## Build
+* Turns AOD on and off by writing the six secure settings that actually drive it, then **reads them back and verifies all six** — the header only says "Working" when the platform really agreed.
+* **Full screen** (panoramic lock screen) or **Partial** mode.
+* **All-day panoramic** toggle, independent of the master switch.
+* Per-key breakdown on the Home tab, so nothing is a mystery.
 
-Requires Android SDK Platform 37.2 (`compileSdk 37.2`, `minSdk 29`, `targetSdk 36`) and JDK 17+.
+### Animations
+
+* Set the Oplus animation & blur tier (`persist.sys.oplus.anim_level`):
+  * `1` — **Flagship**: full real-time Gaussian blur, flagship system animations
+  * `2` — **Midrange**: balanced transitions, lighter blur layers
+  * `3` — **Low end**: minimal animations, opaque surfaces
+* Optional apply-on-tap, otherwise you confirm and reboot.
+* Reboot row with a confirmation dialog — the tier is fully applied after boot.
+
+### Blurs
+
+* **Control center glass blur and animations** — real glass behind the quick settings panel.
+* **Live alert blur** — notification and live-alert surfaces render with blur.
+* Each toggle **restores the exact previous value** when switched off (including "unset"), never a guess.
+* **Restart SystemUI** button applies blur changes instantly, without a reboot.
+* Every action tells you when it is session-only, and an inline dialog offers the grant flow if access is missing.
+
+### Settings
+
+* Auto-refresh on open, apply-on-tap, **Shell access mode** (Auto / Shizuku / Root), live Shizuku and root status.
+* **Theme**: follow system / light / dark, Monet, per-key accent colour, blur intensity, liquid glass.
+* **Device**: model, build, security patch, active tweaks, and specs **read from the phone itself** (memory, storage, display, chipset, battery) — nothing hardcoded.
+
+## What it changes
+
+| Feature | Key | Value | Survives reboot |
+| --- | --- | --- | --- |
+| Control center glass blur | `debug.systemui.gaussblur_level` | `1` | No — restored manually or by reboot |
+| Live alert blur | `debug.systemui.anim_level` | `1` | No |
+| Animation & blur tier | `persist.sys.oplus.anim_level` | `1` / `2` / `3` | Yes |
+| AOD master switch | `Setting_AodState` | `2` full, `1` partial, `0` off | Yes |
+| AOD local state | `Setting_AodState_Local` | `1` on, `0` off | Yes |
+| AOD energy saving | `Setting_AodUserEnergySavingSet` | `0` clears the block | Yes |
+| Panoramic AOD | `panoramic_aod_enable` | `1` on, `0` off | Yes |
+| Panoramic support | `oplus_keyguard_panoramic_aod_support` | `1` on, `0` off | Yes |
+| All-day panoramic | `oplus_keyguard_panoramic_aod_all_day_support` | `1` all day, `0` off | Yes |
+
+The two `debug.systemui.*` keys are read by SystemUI when it starts, which is why a SystemUI restart (or reboot) is needed before you see the effect.
+
+## Requirements
+
+* A OnePlus / OPPO / Realme device running **ColorOS or OxygenOS** (developed and tested on ColorOS 17 / Android 17).
+* **Android 10+** (`minSdk 29`).
+* **Shizuku** (recommended, no root needed) or **root** (Magisk, KernelSU, APatch) to perform the writes.
+* The app itself needs no special permissions and does no network access.
+
+## Install
+
+1. Grab the APK from [Releases](../../releases) and install it (allow installs from your browser/file manager).
+2. Open the app and tap **Grant Shizuku or root** on the Home tab.
+   * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
+   * *Root:* grant the superuser prompt when it appears.
+3. Flip a toggle — or open **Blurs** / **Animations** for the rest.
+4. Restart SystemUI (or reboot) when the app tells you to, so the new values are picked up.
+
+## Notes and caveats
+
+* Blur toggles are **intentionally temporary**: the ROM rewrites those keys at boot, so the app re-reads them on launch instead of pretending they stick.
+* Turning a toggle off restores the value that was captured *before* it was enabled — including leaving the key unset if that is how it started.
+* The animation tier is persistent; changes look their best after a reboot.
+* `debug.*` properties are unofficial, so some builds may ignore them. The app reports what it actually read back rather than assuming success.
+
+## Build from source
+
+Requires **JDK 17** and **Android SDK Platform 37** (`compileSdk 37`, `targetSdk 36`, `minSdk 29`).
 
 ```bash
+git clone https://github.com/thedeadunknown/TrueColorOS.git
+cd TrueColorOS
 ./gradlew assembleRelease
 ```
 
-The built APK is output to `app/build/outputs/apk/release/`.
+The APK lands in `app/build/outputs/apk/release/`. Release builds are currently signed with the debug keystore, which is fine for sideloading; supply your own keystore before distributing widely.
+
+## Project layout
+
+```
+app/src/main/java/com/truecoloros/app/
+├── AodViewModel.kt          state, shell access, prop backups and restores
+├── access/ShellAccess.kt    Shizuku + root backends behind one interface
+├── data/                    AOD keys, on-device spec detection, prefs
+├── model/                   UI state and access rules
+└── ui/                      Compose screens, liquid-glass bottom bar, theme
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Toggles do nothing / "No shell access" | Grant Shizuku or root from the Home tab or Settings |
+| Blur set but nothing changed | Tap **Restart SystemUI** on the Blurs tab |
+| Animations unchanged | Reboot once so the tier applies system-wide |
+| AOD says "Partially active" | Some keys are still `0`; reopen the app to re-verify |
+
+## Credits
+
+* [Miuix](https://github.com/compose-miuix-ui/miuix) — Compose design system
+* [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — liquid glass backdrop
+* [Shizuku](https://github.com/RikkaApps/Shizuku) — ADB-level shell without root
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Trademarks and brand names belong to their owners.
 
 ```
 Copyright 2026 thedeadunknown
 ```
+
+**Disclaimer:** not affiliated with OPPO, OnePlus, or ColorOS. These are unofficial tweaks; flashing nothing and installing nothing system-level, but use your own judgement.
