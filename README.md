@@ -9,6 +9,12 @@
 
 Real Gaussian blur, panoramic always-on display, stacked system animations — on ColorOS these are not hardware-locked, they are switched off behind a handful of hidden keys that the framework reads at boot. TrueColorOS flips those keys from an ordinary app, through **Shizuku** or **root**: no ROM port, no TWRP, no Magisk modules, no bootloader unlock.
 
+## Screenshots
+
+| AOD | Animations | Blurs | Settings |
+| :--: | :--: | :--: | :--: |
+| <img src="docs/aod.jpg" width="230" alt="Always on Display tab with all six keys verified"> | <img src="docs/anims.jpg" width="230" alt="Blur and Anims tab showing Level 1 Flagship"> | <img src="docs/blurs.jpg" width="230" alt="Blurs tab with control center glass blur and live alert blur"> | <img src="docs/settings.jpg" width="230" alt="Settings tab"> |
+
 ---
 
 ## Why
