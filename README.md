@@ -3,7 +3,7 @@
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Platform](https://img.shields.io/badge/Android-10%2B-3ddc84?logo=android&logoColor=white)
 ![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/release-1.1.0-informational)
+[![Release](https://img.shields.io/github/v/release/thedeadunknown/TrueColorOS?color=success)](https://github.com/thedeadunknown/TrueColorOS/releases/latest)
 
 **Flagship ColorOS features, unlocked on every OPlus device.**
 
@@ -67,7 +67,7 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
 
 ## Install
 
-1. Grab the APK from [Releases](../../releases) and install it (allow installs from your browser/file manager).
+1. Download the latest APK from [**Releases**](https://github.com/thedeadunknown/TrueColorOS/releases/latest) and install it (allow installs from your browser or file manager).
 2. Open the app and tap **Grant Shizuku or root** on the Home tab.
    * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
    * *Root:* grant the superuser prompt when it appears.
