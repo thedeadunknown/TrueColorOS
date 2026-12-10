@@ -259,8 +259,10 @@ class AdbPairingService : Service() {
         ).apply {
             description = "Shows the pairing code field while the system pairing dialog is open."
             // High importance with no sound still shows a heads-up banner and a status bar icon,
-            // but does not chime. Kept in line with Shizuku's pairing channel.
+            // but does not chime. Vibration stays on so Android does not classify it as silent
+            // (and therefore hide its status bar icon). Kept in line with Shizuku's channel.
             setSound(null, null)
+            enableVibration(true)
             setShowBadge(false)
             setAllowBubbles(false)
         }
