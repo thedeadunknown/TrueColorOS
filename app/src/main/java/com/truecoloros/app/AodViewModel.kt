@@ -461,7 +461,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             pendingPairPort = null
             uiState = uiState.copy(
-                adbStatus = "Notifications are off. Allow them for TrueColorOS, then tap Pair with notification.",
+                adbStatus = "Notifications are off. Allow them for TrueColorOS, then tap Pair manually via notification.",
             )
         }
     }

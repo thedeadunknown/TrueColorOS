@@ -85,7 +85,7 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
 
 1. Download the latest APK from [**Releases**](https://github.com/thedeadunknown/TrueColorOS/releases/latest) and install it (allow installs from your browser or file manager).
 2. Open the app and give it shell access — tapping **Grant Shizuku, ADB, or root** on the Home tab opens the pairing sheet. Pick whichever suits you:
-   * *Wireless ADB (no extra app):* open **Settings → Wireless ADB** in the app and tap **Pair with notification**. It opens Developer options and posts a notification with a code field; on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, then type the 6-digit code into the notification — the system dialog stays open while you do. Done — the app keeps its own adb key.
+   * *Wireless ADB (no extra app):* open **Settings → Wireless ADB** in the app and tap **Pair manually via notification**. It opens Developer options and posts a notification with a code field; on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, then type the 6-digit code into the notification — the system dialog stays open while you do. Done — the app keeps its own adb key.
    * *No typing at all:* enable the TrueColorOS accessibility helper once (Settings → Accessibility → TrueColorOS), then use **Pair automatically**; it opens the dialog and reads the code by itself.
    * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
    * *Root:* grant the superuser prompt when it appears.

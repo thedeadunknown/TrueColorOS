@@ -3,14 +3,10 @@ package com.truecoloros.app.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -22,7 +18,6 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -274,16 +267,7 @@ fun AdbAccessDialog(
 ) {
     if (!show) return
 
-    val portState = rememberTextFieldState()
-    val portText = portState.text.toString().trim()
     val paired = state.adbConnected
-
-    LaunchedEffect(state.adbConnectPort, state.adbPairingPort) {
-        val discovered = state.adbConnectPort ?: state.adbPairingPort
-        if (discovered != null && portState.text.isEmpty()) {
-            portState.setTextAndPlaceCursorAtEnd(discovered.toString())
-        }
-    }
 
     WindowDialog(
         show = show,
@@ -295,82 +279,44 @@ fun AdbAccessDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!paired) {
-                Text(
-                    text = "1. Developer options → Wireless debugging → Pair device with pairing code.",
-                    fontSize = 13.sp,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                Text(
-                    text = "2. Tap Pair with notification, then type the code in the notification. The system dialog stays open.",
-                    fontSize = 13.sp,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                Text(
-                    text = "Pair automatically reads the code for you when accessibility access is enabled.",
-                    fontSize = 13.sp,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                Text(
-                    text = state.adbStatus ?: when {
-                        state.adbBusy -> "Working…"
-                        state.adbPairingPort != null -> "Pairing port ${state.adbPairingPort} found."
-                        else -> "Waiting for the pairing dialog…"
-                    },
-                    fontSize = 13.sp,
-                    color = colorScheme.primary,
-                )
-            }
-            TextField(
-                state = portState,
-                label = "ADB port",
-                useLabelAsPlaceholder = true,
-                enabled = !state.adbBusy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            Text(
+                text = "1. Developer options → Wireless debugging → Pair device with pairing code.",
+                fontSize = 13.sp,
+                color = colorScheme.onSurfaceVariantSummary,
             )
-            Row(
+            Text(
+                text = "2. Tap Pair manually via notification, then type the code in the notification. The system dialog stays open.",
+                fontSize = 13.sp,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Text(
+                text = "Pair automatically reads the code for you when accessibility access is enabled.",
+                fontSize = 13.sp,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Text(
+                text = state.adbStatus ?: when {
+                    state.adbBusy -> "Working…"
+                    paired -> "Connected."
+                    state.adbPairingPort != null -> "Pairing port ${state.adbPairingPort} found."
+                    else -> "Waiting for the pairing dialog…"
+                },
+                fontSize = 13.sp,
+                color = colorScheme.primary,
+            )
+            TextButton(
+                text = if (state.adbBusy) "Waiting for the code…" else "Pair manually via notification",
+                onClick = { viewModel.startPairingWithNotification() },
+                enabled = !state.adbBusy,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(
-                    text = "Close",
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                if (paired) {
-                    TextButton(
-                        text = "Disconnect",
-                        onClick = {
-                            viewModel.disconnectAdb()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    TextButton(
-                        text = if (state.adbBusy) "Waiting for the code…" else "Pair with notification",
-                        onClick = { viewModel.startPairingWithNotification(portText.toIntOrNull()) },
-                        enabled = !state.adbBusy,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            if (!paired) {
-                TextButton(
-                    text = if (state.adbBusy) "Connecting…" else "Connect",
-                    onClick = { viewModel.connectAdb(portText.toIntOrNull()) },
-                    enabled = !state.adbBusy && portText.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    text = if (state.adbBusy) "Pairing…" else "Pair automatically",
-                    onClick = { viewModel.startAutoPair() },
-                    enabled = !state.adbBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            )
+            TextButton(
+                text = if (state.adbBusy) "Pairing…" else "Pair automatically",
+                onClick = { viewModel.startAutoPair() },
+                enabled = !state.adbBusy,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
