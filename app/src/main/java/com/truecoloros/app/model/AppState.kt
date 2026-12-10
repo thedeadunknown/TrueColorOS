@@ -7,6 +7,7 @@ import com.truecoloros.app.data.DeviceInfo
 enum class AccessMode(val label: String) {
     AUTO("Auto"),
     SHIZUKU("Shizuku"),
+    ADB("ADB"),
     ROOT("Root"),
 }
 
@@ -29,16 +30,20 @@ enum class ShizukuStatus {
 val AodUiState.needsAccess: Boolean
     get() = when (accessMode) {
         AccessMode.SHIZUKU -> shizukuStatus != ShizukuStatus.AUTHORIZED
+        AccessMode.ADB -> !adbConnected
         AccessMode.ROOT -> rootStatus != RootStatus.GRANTED
-        AccessMode.AUTO -> shizukuStatus != ShizukuStatus.AUTHORIZED && rootStatus != RootStatus.GRANTED
+        AccessMode.AUTO -> shizukuStatus != ShizukuStatus.AUTHORIZED &&
+            rootStatus != RootStatus.GRANTED &&
+            !adbConnected
     }
 
 /** Home button caption while access is missing; Shizuku is asked first, root second. */
 val AodUiState.grantLabel: String
     get() = when (accessMode) {
         AccessMode.SHIZUKU -> "Grant Shizuku access"
+        AccessMode.ADB -> "Pair with Wireless ADB"
         AccessMode.ROOT -> "Grant root access"
-        AccessMode.AUTO -> "Grant Shizuku or root"
+        AccessMode.AUTO -> "Grant Shizuku, ADB, or root"
     }
 
 enum class ThemeMode(val label: String) {
@@ -72,6 +77,11 @@ data class AodUiState(
     val shizukuStatus: ShizukuStatus = ShizukuStatus.CHECKING,
     val shizukuUid: String? = null,
     val rootStatus: RootStatus = RootStatus.UNKNOWN,
+    val adbConnected: Boolean = false,
+    val adbConnectPort: Int? = null,
+    val adbPairingHost: String? = null,
+    val adbPairingPort: Int? = null,
+    val adbBusy: Boolean = false,
     val power: AodPower = AodPower.UNKNOWN,
     val aodValues: Map<String, String?> = emptyMap(),
     val fullScreenAod: Boolean = true,

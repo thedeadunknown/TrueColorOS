@@ -214,6 +214,7 @@ fun BlursScreen(
 /** Same wording as the AOD section, kept in one place. */
 private fun accessSummary(state: AodUiState): String = when (state.accessMode) {
     AccessMode.SHIZUKU -> "Shizuku access is not granted. Grant Shizuku access to use these toggles and restart SystemUI."
+    AccessMode.ADB -> "Wireless ADB is not connected. Pair it in Settings to use these toggles and restart SystemUI."
     AccessMode.ROOT -> "Root access is not granted. Grant root access to use these toggles and restart SystemUI."
-    AccessMode.AUTO -> "Neither Shizuku nor root access is granted. Grant them to use these toggles and restart SystemUI."
+    AccessMode.AUTO -> "No shell access yet. Grant Shizuku, pair Wireless ADB, or grant root to use these toggles."
 }

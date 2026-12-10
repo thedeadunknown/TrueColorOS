@@ -7,7 +7,7 @@
 
 **Flagship ColorOS features, unlocked on every OPlus device.**
 
-Real Gaussian blur, panoramic always-on display, stacked system animations — on ColorOS these are not hardware-locked, they are switched off behind a handful of hidden keys that the framework reads at boot. TrueColorOS flips those keys from an ordinary app, through **Shizuku** or **root**: no ROM port, no TWRP, no Magisk modules, no bootloader unlock.
+Real Gaussian blur, panoramic always-on display, stacked system animations — on ColorOS these are not hardware-locked, they are switched off behind a handful of hidden keys that the framework reads at boot. TrueColorOS flips those keys from an ordinary app, through **Shizuku**, its own built-in **Wireless ADB** pairing, or **root**: no ROM port, no TWRP, no Magisk modules, no bootloader unlock.
 
 ## Screenshots
 
@@ -40,6 +40,12 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 * Optional apply-on-tap, otherwise you confirm and reboot.
 * Reboot row with a confirmation dialog — the tier is fully applied after boot.
 
+### Access
+
+* **Built-in ADB pairing** — pair straight from the app with **Wireless debugging**, exactly like a computer would. No Shizuku, no PC, no root.
+* Shizuku and root stay supported; **Auto** mode uses whichever access is already available.
+* The ADB identity is a normal adb keypair stored in the app's private storage, so a paired device reconnects on its own.
+
 ### Blurs
 
 * **Control center glass blur and animations** — real glass behind the quick settings panel.
@@ -68,13 +74,17 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
 
 * A OnePlus / OPPO / Realme device running **ColorOS or OxygenOS** (developed and tested on ColorOS 17 / Android 17).
 * **Android 10+** (`minSdk 29`).
-* **Shizuku** (recommended, no root needed) or **root** (Magisk, KernelSU, APatch) to perform the writes.
+* **One** of these to perform the writes:
+  * the app's own **Wireless ADB pairing** (Android 11+, no extra app, no root), or
+  * **Shizuku** (no root needed), or
+  * **root** (Magisk, KernelSU, APatch).
 * The app itself needs no special permissions and does no network access.
 
 ## Install
 
 1. Download the latest APK from [**Releases**](https://github.com/thedeadunknown/TrueColorOS/releases/latest) and install it (allow installs from your browser or file manager).
-2. Open the app and tap **Grant Shizuku or root** on the Home tab.
+2. Open the app and give it shell access — pick whichever suits you:
+   * *Wireless ADB (no extra app):* Settings → **Wireless ADB**, then on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, keep that screen open, and type the 6-digit code into the app. Done — the app keeps its own adb key.
    * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
    * *Root:* grant the superuser prompt when it appears.
 3. Flip a toggle — or open **Blurs** / **Animations** for the rest.
@@ -105,6 +115,7 @@ The APK lands in `app/build/outputs/apk/release/`. Release builds are currently 
 app/src/main/java/com/truecoloros/app/
 ├── AodViewModel.kt          state, shell access, prop backups and restores
 ├── access/ShellAccess.kt    Shizuku + root backends behind one interface
+├── access/AdbAccess.kt      built-in ADB client and Wireless debugging pairing
 ├── data/                    AOD keys, on-device spec detection, prefs
 ├── model/                   UI state and access rules
 └── ui/                      Compose screens, liquid-glass bottom bar, theme
@@ -114,7 +125,8 @@ app/src/main/java/com/truecoloros/app/
 
 | Symptom | Fix |
 | --- | --- |
-| Toggles do nothing / "No shell access" | Grant Shizuku or root from the Home tab or Settings |
+| Toggles do nothing / "No shell access" | Pair Wireless ADB, or grant Shizuku / root, from Settings |
+| ADB pairing fails or disconnects | Keep **Wireless debugging** on — the port changes when it is toggled, so re-pair from Settings |
 | Blur set but nothing changed | Tap **Restart SystemUI** on the Blurs tab |
 | Animations unchanged | Reboot once so the tier applies system-wide |
 | AOD says "Partially active" | Some keys are still `0`; reopen the app to re-verify |
@@ -130,6 +142,7 @@ app/src/main/java/com/truecoloros/app/
 * [Miuix](https://github.com/compose-miuix-ui/miuix) — Compose design system
 * [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — liquid glass backdrop
 * [Shizuku](https://github.com/RikkaApps/Shizuku) — ADB-level shell without root
+* [Kadb](https://github.com/flyfishxu/Kadb) — pure-Kotlin ADB client and pairing used by the built-in access mode
 
 ## License
 

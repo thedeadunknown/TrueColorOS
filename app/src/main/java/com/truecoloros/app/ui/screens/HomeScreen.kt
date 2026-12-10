@@ -97,9 +97,11 @@ fun HomeScreen(
         val accessFooter = buildString {
             val shizukuOk = state.shizukuStatus == ShizukuStatus.AUTHORIZED
             val rootOk = state.rootStatus == RootStatus.GRANTED
+            val adbOk = state.adbConnected
             when {
                 shizukuOk && rootOk -> append("Shizuku · Root")
                 shizukuOk -> append("Shizuku")
+                adbOk -> append("Wireless ADB")
                 rootOk -> append("Root")
                 else -> append("No shell access")
             }

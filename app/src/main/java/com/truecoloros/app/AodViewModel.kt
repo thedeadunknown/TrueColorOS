@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.truecoloros.app.access.AdbBridge
+import com.truecoloros.app.access.AdbDiscovery
+import com.truecoloros.app.access.AdbShellAccess
 import com.truecoloros.app.access.PropReader
 import com.truecoloros.app.access.RootBridge
 import com.truecoloros.app.access.RootShellAccess
@@ -30,6 +33,9 @@ import com.truecoloros.app.model.ThemeMode
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +47,9 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val shizukuAccess = ShizukuShellAccess()
     private val rootAccess = RootShellAccess()
+    private val adbAccess = AdbShellAccess()
+    private var adbDiscovery: AdbDiscovery? = null
+    private var adbDiscoveryJob: Job? = null
     private val shellMutex = Mutex()
     private var pendingApplyAod: Boolean? = null
     private var pendingApplyProp: PendingPropAction? = null
@@ -96,6 +105,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         }
         loadDeviceInfo()
         updateShizukuStatus()
+        AdbBridge.prepare(appContext)
+        restoreAdbSession()
         if (uiState.autoRefreshOnOpen) {
             refreshAll()
         } else {
@@ -104,6 +115,10 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        adbDiscoveryJob?.cancel()
+        adbDiscoveryJob = null
+        runCatching { adbDiscovery?.close() }
+        runCatching { AdbBridge.disconnect() }
         runCatching {
             Shizuku.removeRequestPermissionResultListener(permissionListener)
             Shizuku.removeBinderReceivedListener(binderReceivedListener)
@@ -324,6 +339,107 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { setNotice("Install Shizuku from shizuku.rikka.app.", isError = true) }
     }
 
+    // ---- Wireless ADB (built-in pairing, no Shizuku) ----
+
+    /** Reconnects to the adbd port used last time, so a paired device needs no extra taps. */
+    private fun restoreAdbSession() {
+        val port = prefs.getInt(PREF_ADB_PORT, 0)
+        if (port <= 0) return
+        viewModelScope.launch {
+            val host = prefs.getString(PREF_ADB_HOST, null)
+            val connected = AdbBridge.connect(appContext, host, port)
+            uiState = uiState.copy(adbConnected = connected, adbConnectPort = if (connected) port else null)
+            if (connected && uiState.autoRefreshOnOpen) refreshAll()
+        }
+    }
+
+    /** Follows mDNS for the pairing and connect endpoints of Wireless debugging. */
+    fun startAdbDiscovery() {
+        if (adbDiscovery == null) adbDiscovery = AdbDiscovery(appContext)
+        adbDiscoveryJob?.cancel()
+        adbDiscoveryJob = viewModelScope.launch {
+            val discovery = adbDiscovery ?: return@launch
+            discovery.start()
+            discovery.state.collect { snapshot ->
+                val pairing = snapshot.pairDevices.firstOrNull()
+                val connect = snapshot.connectDevices.firstOrNull()
+                uiState = uiState.copy(
+                    adbPairingHost = pairing?.host ?: uiState.adbPairingHost,
+                    adbPairingPort = pairing?.port ?: uiState.adbPairingPort,
+                    adbConnectPort = connect?.port ?: uiState.adbConnectPort,
+                )
+            }
+        }
+    }
+
+    fun stopAdbDiscovery() {
+        adbDiscoveryJob?.cancel()
+        adbDiscoveryJob = null
+        runCatching { adbDiscovery?.stop() }
+    }
+
+    fun pairAdb(code: String) {
+        if (uiState.adbBusy) return
+        val port = uiState.adbPairingPort
+        if (port == null) {
+            setNotice("Open Wireless debugging → Pair device with pairing code, keep it open, then try again.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            uiState = uiState.copy(adbBusy = true)
+            val result = AdbBridge.pair(appContext, uiState.adbPairingHost, port, code)
+            uiState = uiState.copy(adbBusy = false)
+            result.onFailure { error ->
+                setNotice(error.message ?: "Pairing failed.", isError = true)
+            }.onSuccess {
+                delay(1200)
+                if (uiState.adbConnectPort != null) {
+                    setNotice("Paired. Connecting to the device…")
+                    connectAdb()
+                } else {
+                    setNotice("Paired. Enter the ADB port from the Wireless debugging screen, then tap Connect.")
+                }
+            }
+        }
+    }
+
+    fun connectAdb(portOverride: Int? = null) {
+        if (uiState.adbBusy) return
+        val port = portOverride ?: uiState.adbConnectPort ?: uiState.adbPairingPort
+        if (port == null) {
+            setNotice("No ADB port found. Enter the port shown under Wireless debugging.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            uiState = uiState.copy(adbBusy = true)
+            val host = uiState.adbPairingHost ?: prefs.getString(PREF_ADB_HOST, null)
+            val connected = AdbBridge.connect(appContext, host, port)
+            uiState = uiState.copy(
+                adbBusy = false,
+                adbConnected = connected,
+                adbConnectPort = if (connected) port else null,
+            )
+            if (connected) {
+                prefs.edit()
+                    .putInt(PREF_ADB_PORT, port)
+                    .putString(PREF_ADB_HOST, host)
+                    .apply()
+                setNotice("Wireless ADB connected.")
+                refreshAll()
+            } else {
+                setNotice("Could not connect on port $port. Keep Wireless debugging on and try again.", isError = true)
+            }
+        }
+    }
+
+    fun disconnectAdb() {
+        AdbBridge.disconnect()
+        prefs.edit().remove(PREF_ADB_PORT).remove(PREF_ADB_HOST).apply()
+        adbDiscovery?.stop()
+        uiState = uiState.copy(adbConnected = false, adbConnectPort = null)
+        setNotice("Wireless ADB disconnected.")
+    }
+
     /**
      * Home button while no access is granted: ask Shizuku first, fall back to root.
      * Never redirects to a download page, and the queued toggle applies on success.
@@ -332,6 +448,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (uiState.busy) return
         updateShizukuStatus()
         when {
+            uiState.accessMode == AccessMode.ADB -> connectAdbForPending()
             uiState.accessMode == AccessMode.ROOT ->
                 grantRoot("No su found. Root this device, then tap again.")
             uiState.shizukuStatus == ShizukuStatus.AUTHORIZED -> {
@@ -347,9 +464,30 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 openShizukuManager()
                 setNotice("Start Shizuku, then tap again.")
             }
+            prefs.getInt(PREF_ADB_PORT, 0) > 0 -> connectAdbForPending()
             uiState.accessMode == AccessMode.SHIZUKU ->
                 setNotice("Shizuku is not installed. Install and start it, then tap again.")
-            else -> grantRoot("Neither Shizuku nor root is available. Install Shizuku or root this device, then tap again.")
+            else -> grantRoot("No shell access yet. Pair Wireless ADB in Settings, install Shizuku, or root this device.")
+        }
+    }
+
+    /** Home button with ADB selected: reconnect silently, otherwise explain the pairing screen. */
+    private fun connectAdbForPending() {
+        val port = prefs.getInt(PREF_ADB_PORT, 0).takeIf { it > 0 } ?: uiState.adbConnectPort
+        if (port == null) {
+            setNotice("Open Settings → Wireless ADB to pair this device with Wireless debugging.")
+            return
+        }
+        if (pendingApplyAod == null) pendingApplyAod = !uiState.isOn
+        viewModelScope.launch {
+            val connected = AdbBridge.connect(appContext, prefs.getString(PREF_ADB_HOST, null), port)
+            uiState = uiState.copy(adbConnected = connected, adbConnectPort = if (connected) port else null)
+            if (connected) {
+                runPendingActions("Wireless ADB connected.")
+            } else {
+                pendingApplyAod = null
+                setNotice("Could not reconnect Wireless ADB. Re-pair in Settings.", isError = true)
+            }
         }
     }
 
@@ -429,6 +567,9 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
             }
+            AccessMode.ADB -> {
+                if (adbAccessAvailable()) adbAccess else null
+            }
             AccessMode.ROOT -> {
                 if (uiState.rootStatus == RootStatus.GRANTED) rootAccess
                 else {
@@ -442,6 +583,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                     shizukuAccess
                 } else if (uiState.rootStatus == RootStatus.GRANTED) {
                     rootAccess
+                } else if (adbAccessAvailable()) {
+                    adbAccess
                 } else {
                     val probed = RootBridge.probe()
                     uiState = uiState.copy(rootStatus = probed)
@@ -456,6 +599,25 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** True when the built-in ADB client can run commands right now. */
+    private suspend fun adbAccessAvailable(): Boolean {
+        if (AdbBridge.isConnected) {
+            if (!uiState.adbConnected) uiState = uiState.copy(adbConnected = true)
+            return true
+        }
+        val port = prefs.getInt(PREF_ADB_PORT, 0)
+        if (port <= 0) {
+            if (uiState.adbConnected) uiState = uiState.copy(adbConnected = false)
+            return false
+        }
+        val connected = AdbBridge.connect(appContext, prefs.getString(PREF_ADB_HOST, null), port)
+        uiState = uiState.copy(
+            adbConnected = connected,
+            adbConnectPort = if (connected) port else uiState.adbConnectPort,
+        )
+        return connected
     }
 
     fun refreshAodSettings() {
@@ -475,7 +637,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     /** Explains the missing access instead of a dead-end error. */
     private fun noAccessNotice(): String =
         if (uiState.needsAccess) "${uiState.grantLabel} to change AOD settings."
-        else "Shell access dropped. Reconnect Shizuku or root, then try again."
+        else "Shell access dropped. Reconnect Shizuku, Wireless ADB, or root, then try again."
 
     fun toggleAod() {
         if (uiState.busy) return
@@ -834,6 +996,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_FULL_SCREEN = "aod_full_screen"
         private const val PREF_ALL_DAY = "aod_all_day"
         private const val PREF_ACCESS_MODE = "access_mode"
+        private const val PREF_ADB_HOST = "adb_host"
+        private const val PREF_ADB_PORT = "adb_port"
         private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_MONET = "monet_enabled"
         private const val PREF_KEY_COLOR = "key_color"
