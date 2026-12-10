@@ -315,6 +315,7 @@ fun AdbAccessDialog(
                 text = if (state.adbBusy) "Pairing…" else "Pair automatically",
                 onClick = { viewModel.startAutoPair() },
                 enabled = !state.adbBusy,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
