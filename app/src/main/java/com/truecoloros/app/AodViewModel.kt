@@ -16,6 +16,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.truecoloros.app.access.AdbBridge
 import com.truecoloros.app.access.AdbDiscovery
+import com.truecoloros.app.access.AdbPairingService
 import com.truecoloros.app.access.AdbShellAccess
 import com.truecoloros.app.access.PairAuto
 import com.truecoloros.app.access.PropReader
@@ -57,12 +58,15 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private val rootAccess = RootShellAccess()
     private val adbAccess = AdbShellAccess()
     private var autoPairJob: Job? = null
+    private var pendingPairPort: Int? = null
     private var adbDiscovery: AdbDiscovery? = null
     private var adbDiscoveryJob: Job? = null
     private val shellMutex = Mutex()
     private var pendingApplyAod: Boolean? = null
     private var pendingApplyProp: PendingPropAction? = null
     private var pendingRestartSystemUi = false
+    /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
+    private var verifiedAdbPort: Int? = null
 
     /** A blur toggle the user asked for while no shell access was available. */
     private data class PendingPropAction(
@@ -352,8 +356,30 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reconnects to the adbd port used last time, so a paired device needs no extra taps. */
     fun restoreAdbSession() {
+        if (syncPairingResult()) return
         if (uiState.adbBusy) return
         restoreSavedAdbSession()
+    }
+
+    /**
+     * The pairing helper runs outside this process, so its result is read back on resume even if
+     * the watcher was frozen or the process was killed while Settings was in front.
+     */
+    private fun syncPairingResult(): Boolean {
+        val status = PairAuto.status(appContext) ?: return false
+        if (status != PairAuto.STATUS_CONNECTED) return false
+        val port = prefs.getInt(PREF_ADB_PORT, 0)
+        PairAuto.clearStatus(appContext)
+        if (port > 0) verifiedAdbPort = port
+        uiState = uiState.copy(
+            adbBusy = false,
+            adbConnected = true,
+            adbConnectPort = port.takeIf { it > 0 },
+            adbStatus = if (port > 0) "Connected on port $port." else "Wireless ADB connected.",
+        )
+        setNotice("Wireless ADB connected.")
+        refreshAll()
+        return true
     }
 
     private fun restoreSavedAdbSession() {
@@ -362,6 +388,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val host = prefs.getString(PREF_ADB_HOST, null)
             val connected = AdbBridge.connect(appContext, host, port)
+            if (connected) verifiedAdbPort = port
             uiState = uiState.copy(adbConnected = connected, adbConnectPort = if (connected) port else null)
             if (connected && uiState.autoRefreshOnOpen) refreshAll()
         }
@@ -396,11 +423,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             discovery.start()
             discovery.state.collect { snapshot ->
                 val pairing = snapshot.pairDevices.firstOrNull()
-                val connect = snapshot.connectDevices.firstOrNull()
+                val connect = snapshot.connectDevices.lastOrNull()
                 uiState = uiState.copy(
                     adbPairingHost = pairing?.host ?: uiState.adbPairingHost,
                     adbPairingPort = pairing?.port ?: uiState.adbPairingPort,
-                    adbConnectPort = connect?.port ?: uiState.adbConnectPort,
+                    adbConnectPort = verifiedAdbPort ?: connect?.port ?: uiState.adbConnectPort,
                 )
             }
         }
@@ -412,34 +439,95 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { adbDiscovery?.stop() }
     }
 
-    fun pairAdb(code: String, portOverride: Int? = null) {
+    /**
+     * Manual pairing that survives the system dialog. The code field lives in a notification
+     * because the "Pair device with pairing code" dialog cancels as soon as TrueColorOS comes
+     * forward, while the notification shade can be opened without leaving the dialog.
+     */
+    fun startPairingWithNotification(portOverride: Int? = null) {
         if (uiState.adbBusy) return
-        val port = portOverride ?: uiState.adbPairingPort
-        if (port == null) {
-            uiState = uiState.copy(adbStatus = "Type the pairing port shown in the system dialog.")
+        pendingPairPort = portOverride
+        if (needsNotificationPermission()) {
+            uiState = uiState.copy(adbStatus = "Allow notifications so the code field can open.")
+            requestNotifications?.invoke()
             return
         }
-        viewModelScope.launch {
-            uiState = uiState.copy(adbBusy = true, adbStatus = "Pairing…")
-            val result = AdbBridge.pair(appContext, uiState.adbPairingHost, port, code)
-            uiState = uiState.copy(adbBusy = false)
-            result.onFailure { error ->
-                val message = error.message ?: error.javaClass.simpleName
-                uiState = uiState.copy(adbStatus = "Pairing failed: " + message)
-                setNotice("Pairing failed: " + message, isError = true)
-            }.onSuccess {
-                uiState = uiState.copy(adbStatus = "Paired with this device.")
-                delay(1200)
-                val connectPort = uiState.adbConnectPort ?: prefs.getInt(PREF_ADB_PORT, 0).takeIf { it > 0 }
-                if (connectPort != null) {
-                    setNotice("Paired. Connecting to the device…")
-                    connectAdb(connectPort)
-                } else {
+        launchPairingService()
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        if (granted) {
+            launchPairingService()
+        } else {
+            pendingPairPort = null
+            uiState = uiState.copy(
+                adbStatus = "Notifications are off. Allow them for TrueColorOS, then tap Pair with notification.",
+            )
+        }
+    }
+
+    private fun needsNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+
+    private fun launchPairingService() {
+        val port = pendingPairPort ?: uiState.adbConnectPort
+        pendingPairPort = null
+        val intent = Intent(appContext, AdbPairingService::class.java)
+            .setAction(AdbPairingService.ACTION_START)
+            .putExtra(AdbPairingService.EXTRA_CONNECT_PORT, port ?: 0)
+        val started = runCatching { ContextCompat.startForegroundService(appContext, intent) }.isSuccess
+        if (!started) {
+            uiState = uiState.copy(adbStatus = "Could not start the pairing helper.")
+            setNotice("Could not start the pairing helper.", isError = true)
+            return
+        }
+        // Do not wait for the app to come back: discovery runs inside the service.
+        stopAdbDiscovery()
+        uiState = uiState.copy(adbBusy = true, adbStatus = "Opening Wireless debugging…")
+        runCatching {
+            appContext.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+        watchNotificationPairing()
+    }
+
+    /** Polls the helper's progress, since pairing itself runs outside the app process. */
+    private fun watchNotificationPairing() {
+        autoPairJob?.cancel()
+        autoPairJob = viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + 200_000
+            while (System.currentTimeMillis() < deadline) {
+                delay(600)
+                val status = PairAuto.status(appContext) ?: continue
+                if (status == PairAuto.STATUS_CONNECTED) {
+                    val port = prefs.getInt(PREF_ADB_PORT, 0)
+                    PairAuto.clearStatus(appContext)
+                    if (port > 0) verifiedAdbPort = port
                     uiState = uiState.copy(
-                        adbStatus = "Paired. Type the ADB port shown under Wireless debugging, then tap Connect.",
+                        adbBusy = false,
+                        adbConnected = true,
+                        adbConnectPort = port.takeIf { it > 0 },
+                        adbStatus = if (port > 0) "Connected on port $port." else "Wireless ADB connected.",
                     )
+                    setNotice("Wireless ADB connected.")
+                    refreshAll()
+                    return@launch
+                }
+                uiState = uiState.copy(adbStatus = status)
+                if (status.startsWith("Pairing failed") ||
+                    status.startsWith("Pairing timed out") ||
+                    status.startsWith("Pairing cancelled")
+                ) {
+                    PairAuto.clearStatus(appContext)
+                    uiState = uiState.copy(adbBusy = false)
+                    return@launch
                 }
             }
+            uiState = uiState.copy(adbBusy = false)
         }
     }
 
@@ -494,6 +582,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 if (status == PairAuto.STATUS_CONNECTED) {
                     val port = prefs.getInt(PREF_ADB_PORT, 0)
                     PairAuto.clearStatus(appContext)
+                    if (port > 0) verifiedAdbPort = port
                     uiState = uiState.copy(
                         adbBusy = false,
                         adbConnected = true,
@@ -531,6 +620,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 adbConnectPort = if (connected) port else null,
             )
             if (connected) {
+                verifiedAdbPort = port
                 prefs.edit()
                     .putInt(PREF_ADB_PORT, port)
                     .putString(PREF_ADB_HOST, host)
@@ -545,6 +635,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnectAdb() {
         AdbBridge.disconnect()
+        verifiedAdbPort = null
         prefs.edit().remove(PREF_ADB_PORT).remove(PREF_ADB_HOST).apply()
         adbDiscovery?.stop()
         uiState = uiState.copy(adbConnected = false, adbConnectPort = null)
@@ -592,6 +683,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (pendingApplyAod == null) pendingApplyAod = !uiState.isOn
         viewModelScope.launch {
             val connected = AdbBridge.connect(appContext, prefs.getString(PREF_ADB_HOST, null), port)
+            if (connected) verifiedAdbPort = port
             uiState = uiState.copy(adbConnected = connected, adbConnectPort = if (connected) port else null)
             if (connected) {
                 runPendingActions("Wireless ADB connected.")
@@ -724,6 +816,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         val connected = AdbBridge.connect(appContext, prefs.getString(PREF_ADB_HOST, null), port)
+        if (connected) verifiedAdbPort = port
         uiState = uiState.copy(
             adbConnected = connected,
             adbConnectPort = if (connected) port else uiState.adbConnectPort,

@@ -43,6 +43,7 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 ### Access
 
 * **Built-in ADB pairing** — pair straight from the app with **Wireless debugging**, exactly like a computer would. No Shizuku, no PC, no root.
+* The pairing code is entered in a **notification**, so the system "pair with code" dialog never has to close; an optional accessibility helper can also read the code for you.
 * Shizuku and root stay supported; **Auto** mode uses whichever access is already available.
 * The ADB identity is a normal adb keypair stored in the app's private storage, so a paired device reconnects on its own.
 
@@ -84,7 +85,8 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
 
 1. Download the latest APK from [**Releases**](https://github.com/thedeadunknown/TrueColorOS/releases/latest) and install it (allow installs from your browser or file manager).
 2. Open the app and give it shell access — tapping **Grant Shizuku, ADB, or root** on the Home tab opens the pairing sheet. Pick whichever suits you:
-   * *Wireless ADB (no extra app):* Settings → **Wireless ADB**, then on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, keep that screen open, and type the 6-digit code into the app. Done — the app keeps its own adb key.
+   * *Wireless ADB (no extra app):* open **Settings → Wireless ADB** in the app and tap **Pair with notification**. It opens Developer options and posts a notification with a code field; on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, then type the 6-digit code into the notification — the system dialog stays open while you do. Done — the app keeps its own adb key.
+   * *No typing at all:* enable the TrueColorOS accessibility helper once (Settings → Accessibility → TrueColorOS), then use **Pair automatically**; it opens the dialog and reads the code by itself.
    * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
    * *Root:* grant the superuser prompt when it appears.
 3. Flip a toggle — or open **Blurs** / **Animations** for the rest.
@@ -116,6 +118,8 @@ app/src/main/java/com/truecoloros/app/
 ├── AodViewModel.kt          state, shell access, prop backups and restores
 ├── access/ShellAccess.kt    Shizuku + root backends behind one interface
 ├── access/AdbAccess.kt      built-in ADB client and Wireless debugging pairing
+├── access/AdbPairingService.kt  foreground pairing notification with the code field
+├── access/PairAutoService.kt    accessibility helper that reads the code for you
 ├── data/                    AOD keys, on-device spec detection, prefs
 ├── model/                   UI state and access rules
 └── ui/                      Compose screens, liquid-glass bottom bar, theme
@@ -126,6 +130,7 @@ app/src/main/java/com/truecoloros/app/
 | Symptom | Fix |
 | --- | --- |
 | Toggles do nothing / "No shell access" | Pair Wireless ADB, or grant Shizuku / root, from Settings |
+| Typing the code manually fails | Enter the code in the **notification**, not in the app: Android cancels the pairing dialog as soon as another app comes to the front, so the app's own window cannot reach it |
 | ADB pairing fails or disconnects | Keep **Wireless debugging** on — the port changes when it is toggled, so re-pair from Settings |
 | Blur set but nothing changed | Tap **Restart SystemUI** on the Blurs tab |
 | Animations unchanged | Reboot once so the tier applies system-wide |

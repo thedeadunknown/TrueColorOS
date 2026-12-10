@@ -49,6 +49,16 @@
                 android:resource="@xml/pair_accessibility" />
         </service>
 
+        <service
+            android:name=".access.AdbPairingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the Wireless debugging pairing flow alive while the system pairing dialog is open" />
+        </service>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

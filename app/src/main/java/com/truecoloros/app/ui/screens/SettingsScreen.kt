@@ -274,9 +274,7 @@ fun AdbAccessDialog(
 ) {
     if (!show) return
 
-    val codeState = rememberTextFieldState()
     val portState = rememberTextFieldState()
-    val code = codeState.text.toString().trim()
     val portText = portState.text.toString().trim()
     val paired = state.adbConnected
 
@@ -304,7 +302,12 @@ fun AdbAccessDialog(
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 Text(
-                    text = "2. Tap Pair automatically: the code is read from the dialog, so it never has to close.",
+                    text = "2. Tap Pair with notification, then type the code in the notification. The system dialog stays open.",
+                    fontSize = 13.sp,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = "Pair automatically reads the code for you when accessibility access is enabled.",
                     fontSize = 13.sp,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
@@ -316,13 +319,6 @@ fun AdbAccessDialog(
                     },
                     fontSize = 13.sp,
                     color = colorScheme.primary,
-                )
-                TextField(
-                    state = codeState,
-                    label = "6-digit pairing code",
-                    useLabelAsPlaceholder = true,
-                    enabled = !state.adbBusy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 )
             }
             TextField(
@@ -353,10 +349,9 @@ fun AdbAccessDialog(
                     )
                 } else {
                     TextButton(
-                        text = if (state.adbBusy) "Pairing…" else "Pair",
-                        onClick = { viewModel.pairAdb(code, portText.toIntOrNull()) },
-                        enabled = !state.adbBusy && code.length >= 6 &&
-                            (portText.isNotEmpty() || state.adbPairingPort != null),
+                        text = if (state.adbBusy) "Waiting for the code…" else "Pair with notification",
+                        onClick = { viewModel.startPairingWithNotification(portText.toIntOrNull()) },
+                        enabled = !state.adbBusy,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.weight(1f),
                     )
