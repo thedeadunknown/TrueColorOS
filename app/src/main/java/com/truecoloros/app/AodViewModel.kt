@@ -354,6 +354,26 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Follows mDNS for the pairing and connect endpoints of Wireless debugging. */
+    /** Opens the pairing sheet from anywhere; discovery runs only while it is visible. */
+    fun openAdbDialog() {
+        uiState = uiState.copy(adbDialogOpen = true)
+        startAdbDiscovery()
+    }
+
+    fun closeAdbDialog() {
+        uiState = uiState.copy(adbDialogOpen = false)
+        stopAdbDiscovery()
+    }
+
+    /** Home and Blurs grant buttons: ADB pairing is the fastest path; Shizuku and root keep their prompts. */
+    fun requestAccess() {
+        if (uiState.busy) return
+        when (uiState.accessMode) {
+            AccessMode.SHIZUKU, AccessMode.ROOT -> grantAccess()
+            AccessMode.AUTO, AccessMode.ADB -> openAdbDialog()
+        }
+    }
+
     fun startAdbDiscovery() {
         if (adbDiscovery == null) adbDiscovery = AdbDiscovery(appContext)
         adbDiscoveryJob?.cancel()

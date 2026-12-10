@@ -91,12 +91,6 @@ fun SettingsScreen(
         else -> "Not connected · pair with Wireless debugging"
     }
 
-    var showAdbDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showAdbDialog) {
-        if (showAdbDialog) viewModel.startAdbDiscovery() else viewModel.stopAdbDiscovery()
-    }
-
     val rootSummary = when (state.rootStatus) {
         RootStatus.GRANTED -> "Granted · superuser commands available"
         RootStatus.DENIED -> "Denied · tap to request again"
@@ -237,7 +231,7 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { showAdbDialog = true },
+                        onClick = { viewModel.openAdbDialog() },
                     )
                     ArrowPreference(
                         title = "Root access",
@@ -268,16 +262,11 @@ fun SettingsScreen(
         }
     }
 
-    AdbAccessDialog(
-        show = showAdbDialog,
-        state = state,
-        viewModel = viewModel,
-        onDismiss = { showAdbDialog = false },
-    )
 }
 
+/** Pairing sheet shared by the Home grant button and the Settings row. */
 @Composable
-private fun AdbAccessDialog(
+fun AdbAccessDialog(
     show: Boolean,
     state: AodUiState,
     viewModel: AodViewModel,

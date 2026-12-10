@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.ui.liquid.LiquidBottomTab
 import com.truecoloros.app.ui.liquid.LiquidBottomTabs
+import com.truecoloros.app.ui.screens.AdbAccessDialog
 import com.truecoloros.app.ui.screens.AnimsScreen
 import com.truecoloros.app.ui.screens.BlursScreen
 import com.truecoloros.app.ui.screens.DeviceScreen
@@ -210,4 +211,11 @@ private fun AodRoot(viewModel: AodViewModel) {
             )
         }
     }
+
+    AdbAccessDialog(
+        show = state.adbDialogOpen,
+        state = state,
+        viewModel = viewModel,
+        onDismiss = { viewModel.closeAdbDialog() },
+    )
 }

@@ -192,7 +192,7 @@ fun HomeScreen(
                         else -> "Enable Always on Display"
                     },
                     onClick = {
-                        if (needsAccess) viewModel.grantAccess() else viewModel.toggleAod()
+                        if (needsAccess) viewModel.requestAccess() else viewModel.toggleAod()
                     },
                     enabled = !state.busy,
                     colors = ButtonDefaults.textButtonColorsPrimary(),

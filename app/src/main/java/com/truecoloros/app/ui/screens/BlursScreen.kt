@@ -202,7 +202,7 @@ fun BlursScreen(
                 text = "Grant access",
                 onClick = {
                     accessBlocked = false
-                    viewModel.grantAccess()
+                    viewModel.requestAccess()
                 },
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),

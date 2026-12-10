@@ -82,6 +82,7 @@ data class AodUiState(
     val adbPairingHost: String? = null,
     val adbPairingPort: Int? = null,
     val adbBusy: Boolean = false,
+    val adbDialogOpen: Boolean = false,
     val power: AodPower = AodPower.UNKNOWN,
     val aodValues: Map<String, String?> = emptyMap(),
     val fullScreenAod: Boolean = true,
