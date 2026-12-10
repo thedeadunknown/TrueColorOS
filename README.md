@@ -131,6 +131,7 @@ app/src/main/java/com/truecoloros/app/
 | --- | --- |
 | Toggles do nothing / "No shell access" | Pair Wireless ADB, or grant Shizuku / root, from Settings |
 | Typing the code manually fails | Enter the code in the **notification**, not in the app: Android cancels the pairing dialog as soon as another app comes to the front, so the app's own window cannot reach it |
+| Pairing notification is silent or missing from the status bar | The pairing notification uses a high-importance channel so it stays out of the silent section. If it is still hidden, allow notifications and status bar icons for TrueColorOS in Settings → Notifications |
 | ADB pairing fails or disconnects | Keep **Wireless debugging** on — the port changes when it is toggled, so re-pair from Settings |
 | Blur set but nothing changed | Tap **Restart SystemUI** on the Blurs tab |
 | Animations unchanged | Reboot once so the tier applies system-wide |

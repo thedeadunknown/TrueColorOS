@@ -245,13 +245,24 @@ class AdbPairingService : Service() {
     }
 
     private fun ensureChannel() {
+        // A channel's importance can never be changed after creation, and Android restores the old
+        // settings if an id is deleted and recreated. The first release created this channel as
+        // IMPORTANCE_LOW, which ColorOS treats as a silent notification and keeps out of the status
+        // bar, so retire that id and create the pairing channel anew at high importance.
+        if (notificationManager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+            notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        }
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Wireless debugging pairing",
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Shows the pairing code field while the system pairing dialog is open."
+            // High importance with no sound still shows a heads-up banner and a status bar icon,
+            // but does not chime. Kept in line with Shizuku's pairing channel.
+            setSound(null, null)
             setShowBadge(false)
+            setAllowBubbles(false)
         }
         notificationManager.createNotificationChannel(channel)
     }
@@ -319,8 +330,9 @@ class AdbPairingService : Service() {
             .setContentIntent(openApp)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (!notificationConnected) {
             builder.addAction(
@@ -338,7 +350,8 @@ class AdbPairingService : Service() {
 
     companion object {
         private const val TAG = "AdbPairing"
-        private const val CHANNEL_ID = "adb_pairing"
+        private const val LEGACY_CHANNEL_ID = "adb_pairing"
+        private const val CHANNEL_ID = "adb_pairing_v2"
         private const val NOTIFICATION_ID = 0x0ADB
         private const val PREFS = "aod_preferences"
         private const val KEY_STATUS = "adb_pair_status"
