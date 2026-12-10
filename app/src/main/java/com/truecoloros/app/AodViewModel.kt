@@ -1,18 +1,23 @@
 package com.truecoloros.app
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.truecoloros.app.access.AdbBridge
 import com.truecoloros.app.access.AdbDiscovery
 import com.truecoloros.app.access.AdbShellAccess
+import com.truecoloros.app.access.PairAuto
 import com.truecoloros.app.access.PropReader
 import com.truecoloros.app.access.RootBridge
 import com.truecoloros.app.access.RootShellAccess
@@ -43,11 +48,15 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
 class AodViewModel(application: Application) : AndroidViewModel(application) {
+    /** Set by the activity so the pairing notification can ask for POST_NOTIFICATIONS. */
+    var requestNotifications: (() -> Unit)? = null
+
     private val appContext = application.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val shizukuAccess = ShizukuShellAccess()
     private val rootAccess = RootShellAccess()
     private val adbAccess = AdbShellAccess()
+    private var autoPairJob: Job? = null
     private var adbDiscovery: AdbDiscovery? = null
     private var adbDiscoveryJob: Job? = null
     private val shellMutex = Mutex()
@@ -342,7 +351,12 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Wireless ADB (built-in pairing, no Shizuku) ----
 
     /** Reconnects to the adbd port used last time, so a paired device needs no extra taps. */
-    private fun restoreAdbSession() {
+    fun restoreAdbSession() {
+        if (uiState.adbBusy) return
+        restoreSavedAdbSession()
+    }
+
+    private fun restoreSavedAdbSession() {
         val port = prefs.getInt(PREF_ADB_PORT, 0)
         if (port <= 0) return
         viewModelScope.launch {
@@ -398,28 +412,105 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { adbDiscovery?.stop() }
     }
 
-    fun pairAdb(code: String) {
+    fun pairAdb(code: String, portOverride: Int? = null) {
         if (uiState.adbBusy) return
-        val port = uiState.adbPairingPort
+        val port = portOverride ?: uiState.adbPairingPort
         if (port == null) {
-            setNotice("Open Wireless debugging → Pair device with pairing code, keep it open, then try again.", isError = true)
+            uiState = uiState.copy(adbStatus = "Type the pairing port shown in the system dialog.")
             return
         }
         viewModelScope.launch {
-            uiState = uiState.copy(adbBusy = true)
+            uiState = uiState.copy(adbBusy = true, adbStatus = "Pairing…")
             val result = AdbBridge.pair(appContext, uiState.adbPairingHost, port, code)
             uiState = uiState.copy(adbBusy = false)
             result.onFailure { error ->
-                setNotice(error.message ?: "Pairing failed.", isError = true)
+                val message = error.message ?: error.javaClass.simpleName
+                uiState = uiState.copy(adbStatus = "Pairing failed: " + message)
+                setNotice("Pairing failed: " + message, isError = true)
             }.onSuccess {
+                uiState = uiState.copy(adbStatus = "Paired with this device.")
                 delay(1200)
-                if (uiState.adbConnectPort != null) {
+                val connectPort = uiState.adbConnectPort ?: prefs.getInt(PREF_ADB_PORT, 0).takeIf { it > 0 }
+                if (connectPort != null) {
                     setNotice("Paired. Connecting to the device…")
-                    connectAdb()
+                    connectAdb(connectPort)
                 } else {
-                    setNotice("Paired. Enter the ADB port from the Wireless debugging screen, then tap Connect.")
+                    uiState = uiState.copy(
+                        adbStatus = "Paired. Type the ADB port shown under Wireless debugging, then tap Connect.",
+                    )
                 }
             }
+        }
+    }
+
+
+    /**
+     * One-tap pairing. The system dialog closes (and cancels pairing) the moment another app comes
+     * forward, so the code is read straight from the dialog by the accessibility service, which
+     * also opens Wireless debugging and the pairing dialog by itself.
+     */
+    fun startAutoPair() {
+        if (uiState.adbBusy) return
+        if (!PairAuto.isEnabled(appContext)) {
+            uiState = uiState.copy(
+                adbStatus = "1. In Accessibility, open Downloaded apps → TrueColorOS and turn it on.\n" +
+                    "2. Come back and tap Pair automatically.",
+            )
+            runCatching {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { setNotice("Open Settings → Accessibility and enable TrueColorOS.", isError = true) }
+            return
+        }
+        PairAuto.arm(appContext)
+        uiState = uiState.copy(
+            adbBusy = true,
+            adbStatus = "Opening Wireless debugging. Nothing to type: the code is read from the dialog.",
+        )
+        runCatching {
+            appContext.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            uiState = uiState.copy(
+                adbBusy = false,
+                adbStatus = "Open Developer options → Wireless debugging, then tap Pair automatically.",
+            )
+        }
+        watchAutoPair()
+    }
+
+    /** The accessibility service does the pairing, so its result is polled instead of returned. */
+    private fun watchAutoPair() {
+        autoPairJob?.cancel()
+        autoPairJob = viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + 160_000
+            while (System.currentTimeMillis() < deadline) {
+                delay(600)
+                val status = PairAuto.status(appContext) ?: continue
+                if (status == PairAuto.STATUS_CONNECTED) {
+                    val port = prefs.getInt(PREF_ADB_PORT, 0)
+                    PairAuto.clearStatus(appContext)
+                    uiState = uiState.copy(
+                        adbBusy = false,
+                        adbConnected = true,
+                        adbConnectPort = port.takeIf { it > 0 },
+                        adbStatus = "Connected on port " + port + ".",
+                    )
+                    setNotice("Wireless ADB connected.")
+                    refreshAll()
+                    return@launch
+                }
+                uiState = uiState.copy(adbStatus = status)
+                if (!status.startsWith("Paired") && !status.startsWith("Pairing")) {
+                    uiState = uiState.copy(adbBusy = false)
+                    break
+                }
+            }
+            uiState = uiState.copy(adbBusy = false)
         }
     }
 

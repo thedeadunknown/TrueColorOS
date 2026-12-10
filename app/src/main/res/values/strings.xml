@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TrueColorOS</string>
+    <string name="pair_accessibility_desc">Reads the six-digit code from the Wireless debugging pairing dialog, so TrueColorOS can pair without any typing.</string>
 </resources>

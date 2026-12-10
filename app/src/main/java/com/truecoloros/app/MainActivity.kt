@@ -1,9 +1,14 @@
 package com.truecoloros.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.truecoloros.app.ui.AodApp
 
@@ -12,11 +17,28 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this)[AodViewModel::class.java]
     }
 
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        viewModel.requestNotifications = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         setContent {
             AodApp(viewModel = viewModel)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The pairing helper can connect while the app is in the background.
+        viewModel.restoreAdbSession()
     }
 }

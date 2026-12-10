@@ -304,12 +304,12 @@ fun AdbAccessDialog(
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 Text(
-                    text = "2. Keep that screen open. The port is found automatically.",
+                    text = "2. Tap Pair automatically: the code is read from the dialog, so it never has to close.",
                     fontSize = 13.sp,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 Text(
-                    text = when {
+                    text = state.adbStatus ?: when {
                         state.adbBusy -> "Working…"
                         state.adbPairingPort != null -> "Pairing port ${state.adbPairingPort} found."
                         else -> "Waiting for the pairing dialog…"
@@ -354,8 +354,9 @@ fun AdbAccessDialog(
                 } else {
                     TextButton(
                         text = if (state.adbBusy) "Pairing…" else "Pair",
-                        onClick = { viewModel.pairAdb(code) },
-                        enabled = !state.adbBusy && code.length >= 6 && state.adbPairingPort != null,
+                        onClick = { viewModel.pairAdb(code, portText.toIntOrNull()) },
+                        enabled = !state.adbBusy && code.length >= 6 &&
+                            (portText.isNotEmpty() || state.adbPairingPort != null),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.weight(1f),
                     )
@@ -366,6 +367,12 @@ fun AdbAccessDialog(
                     text = if (state.adbBusy) "Connecting…" else "Connect",
                     onClick = { viewModel.connectAdb(portText.toIntOrNull()) },
                     enabled = !state.adbBusy && portText.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    text = if (state.adbBusy) "Pairing…" else "Pair automatically",
+                    onClick = { viewModel.startAutoPair() },
+                    enabled = !state.adbBusy,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
