@@ -1524,21 +1524,43 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                     updateShizukuStatus()
                     pendingRestartSystemUi = true
                     uiState = uiState.copy(restartNeedsAccess = true)
-                    setNotice("Root access is required to restart SystemUI. Reboot instead, or switch Shell access to Root/Auto.", isError = true)
+                    setNotice("Shell access is required to restart SystemUI. Connect Wireless ADB or grant Root, or reboot instead.", isError = true)
                     return@withLock
                 }
-                val result = access.execute("pkill -f com.android.systemui")
-                if (result.isSuccess) {
-                    pendingRestartSystemUi = false
-                    uiState = uiState.copy(restartNeedsAccess = false)
-                    prefs.edit().putBoolean(PREF_RESTART_PENDING, false).apply()
-                    uiState = uiState.copy(restartPending = false)
+                val before = access.execute("pidof com.android.systemui").output.trim()
+                // Root can signal the process. Wireless ADB and Shizuku run as the shell user, which
+                // cannot, so fall back to the activity manager crashing it (it restarts on its own).
+                val kill = access.execute("pkill -f com.android.systemui")
+                val result = when {
+                    kill.isSuccess -> kill
+                    else -> access.execute("am crash com.android.systemui").let { crash ->
+                        if (crash.isSuccess) crash else access.execute("cmd activity crash com.android.systemui")
+                    }
+                }
+                // The crash request is asynchronous, so give SystemUI a few seconds to come back.
+                var restarted = kill.isSuccess && access.execute("pidof com.android.systemui").output.trim() != before
+                if (!restarted && result.isSuccess) {
+                    for (attempt in 0 until 16) {
+                        delay(500)
+                        if (access.execute("pidof com.android.systemui").output.trim() != before) {
+                            restarted = true
+                            break
+                        }
+                    }
                 }
                 setBusy(false)
-                if (result.isSuccess) {
+                if (restarted) {
+                    pendingRestartSystemUi = false
+                    uiState = uiState.copy(restartNeedsAccess = false, restartPending = false)
+                    prefs.edit().putBoolean(PREF_RESTART_PENDING, false).apply()
                     setNotice("SystemUI restarted. The blur changes now take effect.")
                 } else {
-                    setNotice("Could not restart SystemUI: ${result.output.take(100)}", isError = true)
+                    val detail = (result.output.ifBlank { kill.output }).trim().take(100)
+                    setNotice(
+                        if (detail.isBlank()) "Could not restart SystemUI. Reboot the phone to apply the changes."
+                        else "Could not restart SystemUI: $detail",
+                        isError = true,
+                    )
                 }
             }
         }
