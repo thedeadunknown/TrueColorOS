@@ -38,6 +38,13 @@ val AodUiState.needsAccess: Boolean
             !adbConnected
     }
 
+/**
+ * Control center glass blur writes debug.systemui.gaussblur_level, a key ColorOS only reads from
+ * version 17 on. Older builds ignore it, so the toggle stays locked there.
+ */
+val AodUiState.ccGlassSupported: Boolean
+    get() = (device.osMajor ?: 0) >= 17
+
 /** Home button caption while access is missing; Shizuku is asked first, root second. */
 val AodUiState.grantLabel: String
     get() = when (accessMode) {

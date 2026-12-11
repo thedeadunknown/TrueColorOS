@@ -37,6 +37,7 @@ import com.truecoloros.app.model.Notice
 import com.truecoloros.app.model.ShizukuStatus
 import com.truecoloros.app.model.ThemeMode
 import com.truecoloros.app.model.UpdateState
+import com.truecoloros.app.model.ccGlassSupported
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import com.truecoloros.app.update.UpdateChecker
@@ -188,7 +189,20 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) { DeviceInfoReader.read(appContext) }
             uiState = uiState.copy(device = info)
+            dropUnsupportedGlassBlur()
         }
+    }
+
+    /** ColorOS below 17 ignores the key, so clear any state left behind by another device. */
+    private fun dropUnsupportedGlassBlur() {
+        if (uiState.ccGlassSupported) return
+        if (!uiState.ccGlassBlur && !prefs.getBoolean(PREF_CC_GLASS, false)) return
+        prefs.edit()
+            .putBoolean(PREF_CC_GLASS, false)
+            .remove(PREF_CC_BACKUP)
+            .apply()
+        pendingApplyProp = null
+        uiState = uiState.copy(ccGlassBlur = false)
     }
 
     fun dismissNotice() {
@@ -1141,7 +1155,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 animLevelRaw = raw,
                 animLevelApplied = parsed,
                 animLevelSelected = parsed ?: uiState.animLevelSelected,
-                ccGlassBlur = ccRaw == "1",
+                ccGlassBlur = ccRaw == "1" && uiState.ccGlassSupported,
                 liveAlertBlur = liveRaw == "1",
             )
         }
@@ -1215,16 +1229,23 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Debug property toggles (glass blur + live alert blur) ----
 
-    fun setControlCenterGlassBlur(enabled: Boolean) = setDebugPropToggle(
-        enabled = enabled,
-        prop = CC_BLUR_PROP,
-        enabledKey = PREF_CC_GLASS,
-        backupKey = PREF_CC_BACKUP,
-        label = "Glass blur",
-    ) { state, pending ->
-        uiState = uiState.copy(ccGlassBlur = state)
-        // Queue the write so granting access finishes what the user asked for.
-        pendingApplyProp = if (pending) PendingPropAction(enabled, CC_BLUR_PROP, PREF_CC_GLASS, PREF_CC_BACKUP, "Glass blur") else null
+    fun setControlCenterGlassBlur(enabled: Boolean) {
+        if (enabled && !uiState.ccGlassSupported) {
+            val version = uiState.device.osLine
+            setNotice("Control center glass blur needs ColorOS 17 or newer. This device reports $version.", isError = true)
+            return
+        }
+        setDebugPropToggle(
+            enabled = enabled,
+            prop = CC_BLUR_PROP,
+            enabledKey = PREF_CC_GLASS,
+            backupKey = PREF_CC_BACKUP,
+            label = "Glass blur",
+        ) { state, pending ->
+            uiState = uiState.copy(ccGlassBlur = state)
+            // Queue the write so granting access finishes what the user asked for.
+            pendingApplyProp = if (pending) PendingPropAction(enabled, CC_BLUR_PROP, PREF_CC_GLASS, PREF_CC_BACKUP, "Glass blur") else null
+        }
     }
 
     fun setLiveAlertBlur(enabled: Boolean) = setDebugPropToggle(

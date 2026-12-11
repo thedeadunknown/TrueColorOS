@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.AccessMode
+import com.truecoloros.app.model.ccGlassSupported
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -92,10 +93,13 @@ fun BlursScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Control center glass blur and animations",
-                        summary = if (state.ccGlassBlur) {
-                            "debug.systemui.gaussblur_level = 1. Turn off to restore the previous value."
-                        } else {
-                            "Sets debug.systemui.gaussblur_level to 1 for real glass blur in the control center."
+                        summary = when {
+                            !state.ccGlassSupported ->
+                                "Locked: needs ColorOS 17 or newer. This device runs ${state.device.osLine}."
+                            state.ccGlassBlur ->
+                                "debug.systemui.gaussblur_level = 1. Turn off to restore the previous value."
+                            else ->
+                                "Sets debug.systemui.gaussblur_level to 1 for real glass blur in the control center."
                         },
                         startAction = {
                             Icon(
@@ -106,6 +110,7 @@ fun BlursScreen(
                             )
                         },
                         checked = state.ccGlassBlur,
+                        enabled = state.ccGlassSupported,
                         onCheckedChange = { enabled ->
                             when {
                                 !enabled && state.needsAccess -> accessBlocked = true

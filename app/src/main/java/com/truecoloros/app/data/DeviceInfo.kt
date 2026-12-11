@@ -12,6 +12,8 @@ import kotlin.math.roundToInt
 
 data class DeviceInfo(
     val osLine: String = "Unknown",
+    /** Major ColorOS/OxygenOS version (15, 16, 17…), or null when the ROM does not report one. */
+    val osMajor: Int? = null,
     val detectedName: String = "Unknown Android device",
     val memoryLine: String = "Unknown",
     val storageLine: String = "Unknown",
@@ -69,6 +71,14 @@ object DeviceInfoReader {
             oplusVer.isNotBlank() -> "ColorOS ${cleanVersion(oplusVer)}"
             else -> null
         }
+        // OPlus ROMs expose the build as 15.0.1 / V16.0.2(EX01) / ColorOS_17.0.1, so the leading
+        // number is the brand version, which is what feature gates care about.
+        val romProps = listOf(oplus, coloros, oplusVer, oxygen)
+        val osMajor = romProps.firstNotNullOfOrNull { versionMajor(it) }
+            // An OPlus ROM that hides its version string still ships the matching Android release.
+            ?: Build.VERSION.RELEASE.substringBefore('.').toIntOrNull()
+                ?.takeIf { romProps.any { raw -> raw.isNotBlank() } }
+
         val androidVer = "Android ${Build.VERSION.RELEASE}"
         val osLine = if (brandOs == null) androidVer else "$brandOs · $androidVer"
 
@@ -82,6 +92,7 @@ object DeviceInfoReader {
         val patch = Build.VERSION.SECURITY_PATCH.ifBlank { "Unknown" }
         return DeviceInfo(
             osLine = osLine,
+            osMajor = osMajor,
             detectedName = detected,
             memoryLine = memoryLine(context),
             storageLine = storageLine(),
@@ -92,6 +103,9 @@ object DeviceInfoReader {
             battery = batteryLine(context),
         )
     }
+
+    private fun versionMajor(raw: String): Int? =
+        Regex("\\d+").find(raw)?.value?.toIntOrNull()?.takeIf { it in 1..99 }
 
     private fun cleanVersion(raw: String): String {
         val trimmed = raw.trim()
