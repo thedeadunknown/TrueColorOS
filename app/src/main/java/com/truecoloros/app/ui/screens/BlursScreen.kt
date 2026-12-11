@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,6 +118,34 @@ fun BlursScreen(
                                 else -> tempNotice = "Control center glass blur"
                             }
                             viewModel.setControlCenterGlassBlur(enabled)
+                        },
+                    )
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
+                        title = "Live blur in control center",
+                        summary = if (state.liveCcBlur) {
+                            "system_material_blur_enable, animationBlurrySwitch and gaussblur_level are 1. Turn off to restore them."
+                        } else {
+                            "Sets system_material_blur_enable, animationBlurrySwitch and gaussblur_level to 1 for live blur behind the control center."
+                        },
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.WaterDrop,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        checked = state.liveCcBlur,
+                        onCheckedChange = { enabled ->
+                            when {
+                                !enabled && state.needsAccess -> accessBlocked = true
+                                else -> tempNotice = "Live blur in control center"
+                            }
+                            viewModel.setLiveCcBlur(enabled)
                         },
                     )
                 }

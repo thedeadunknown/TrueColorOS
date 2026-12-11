@@ -71,6 +71,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private val shellMutex = Mutex()
     private var pendingApplyAod: Boolean? = null
     private var pendingApplyProp: PendingPropAction? = null
+    private var pendingApplyLiveCc: Boolean? = null
     private var pendingRestartSystemUi = false
     /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
     private var verifiedAdbPort: Int? = null
@@ -173,6 +174,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             autoRefreshOnOpen = prefs.getBoolean(PREF_AUTO_REFRESH, true),
             instantAnimApply = prefs.getBoolean(PREF_INSTANT_ANIM, false),
             ccGlassBlur = prefs.getBoolean(PREF_CC_GLASS, false),
+            liveCcBlur = prefs.getBoolean(PREF_LIVE_CC_BLUR, false),
             liveAlertBlur = prefs.getBoolean(PREF_LIVE_ALERT, false),
             restartPending = prefs.getBoolean(PREF_RESTART_PENDING, false),
             themeMode = themeMode,
@@ -898,9 +900,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun runPendingActions(grantedMessage: String) {
         val aodPending = pendingApplyAod
         val propPending = pendingApplyProp
+        val liveCcPending = pendingApplyLiveCc
         val restartQueued = pendingRestartSystemUi
         pendingApplyAod = null
         pendingApplyProp = null
+        pendingApplyLiveCc = null
         pendingRestartSystemUi = false
         uiState = uiState.copy(restartNeedsAccess = false)
 
@@ -918,6 +922,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 backupKey = propPending.backupKey,
                 label = propPending.label,
             ) { state, _ -> applyPropState(propPending.prop, state) }
+            return
+        }
+        if (liveCcPending != null) {
+            setNotice("$grantedMessage Applying Live blur in the control center.")
+            performLiveCcBlurToggle(liveCcPending)
             return
         }
         if (restartQueued) {
@@ -1248,6 +1257,90 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * The control center reads two System settings plus one prop, so this toggle writes all three
+     * and keeps a snapshot of each value so turning it off restores exactly what was there.
+     */
+    fun setLiveCcBlur(enabled: Boolean) {
+        if (uiState.busy) return
+        viewModelScope.launch { performLiveCcBlurToggle(enabled) }
+    }
+
+    private suspend fun performLiveCcBlurToggle(enabled: Boolean) = shellMutex.withLock {
+        setBusy(true, if (enabled) "Enabling Live blur in the control center…" else "Restoring Live blur in the control center…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            setBusy(false)
+            updateShizukuStatus()
+            uiState = uiState.copy(liveCcBlur = false)
+            pendingApplyLiveCc = true
+            return@withLock
+        }
+        if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        val backups = LIVE_CC_SETTINGS.associateWith { key -> LIVE_CC_BACKUP_PREFIX + key }
+        var failed: String? = null
+
+        for ((key, backupKey) in backups) {
+            if (enabled) {
+                if (!prefs.contains(backupKey)) {
+                    val current = runCatching { access.execute("settings get system $key") }
+                        .getOrNull()?.takeIf { it.isSuccess }?.output?.trim().orEmpty()
+                    prefs.edit().putString(backupKey, current.ifBlank { "null" }).apply()
+                }
+                val result = access.execute("settings put system $key 1")
+                if (!result.isSuccess) failed = failed ?: result.output.take(120)
+            } else {
+                val backup = prefs.getString(backupKey, null)
+                val cmd = when {
+                    backup == null || backup == "null" -> "settings delete system $key"
+                    backup.isEmpty() -> "settings put system $key ''"
+                    else -> "settings put system $key $backup"
+                }
+                val result = access.execute(cmd)
+                if (!result.isSuccess) failed = failed ?: result.output.take(120)
+                if (backup != null) prefs.edit().remove(backupKey).apply()
+            }
+        }
+
+        // gaussblur_level is shared with the glass toggle: only touch it when that one is off.
+        if (!uiState.ccGlassBlur) {
+            if (enabled) {
+                if (!prefs.contains(PREF_LIVE_CC_BACKUP_GAUSS)) {
+                    val current = access.execute("getprop $CC_BLUR_PROP")
+                    val value = if (current.isSuccess) current.output.trim() else ""
+                    prefs.edit().putString(PREF_LIVE_CC_BACKUP_GAUSS, value).apply()
+                }
+                val result = access.execute("setprop $CC_BLUR_PROP 1")
+                if (!result.isSuccess) failed = failed ?: result.output.take(120)
+            } else {
+                val backup = prefs.getString(PREF_LIVE_CC_BACKUP_GAUSS, null)
+                val cmd = if (backup.isNullOrEmpty()) "setprop $CC_BLUR_PROP ''" else "setprop $CC_BLUR_PROP $backup"
+                access.execute(cmd)
+                prefs.edit().remove(PREF_LIVE_CC_BACKUP_GAUSS).apply()
+            }
+        }
+
+        if (enabled && failed == null) {
+            val ok = LIVE_CC_SETTINGS.all { key ->
+                access.execute("settings get system $key").let { it.isSuccess && it.output.trim() == "1" }
+            }
+            if (!ok) failed = "the settings did not change"
+        }
+
+        prefs.edit()
+            .putBoolean(PREF_LIVE_CC_BLUR, enabled && failed == null)
+            .putBoolean(PREF_RESTART_PENDING, true)
+            .apply()
+        uiState = uiState.copy(liveCcBlur = enabled && failed == null, restartPending = true)
+        setBusy(false)
+        when {
+            failed != null -> setNotice("Live blur failed: $failed", isError = true)
+            enabled -> setNotice("Live blur on: the three keys are set to 1. Restart SystemUI to apply it.")
+            else -> setNotice("Live blur off: the three keys are back to their original values. Restart SystemUI to apply it.")
+        }
+    }
+
     fun setLiveAlertBlur(enabled: Boolean) = setDebugPropToggle(
         enabled = enabled,
         prop = LIVE_ALERT_PROP,
@@ -1288,6 +1381,15 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             return@withLock
         }
         if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        if (!enabled && prop == CC_BLUR_PROP && uiState.liveCcBlur) {
+            // Live blur writes the same key; leave it at 1 for that toggle to own.
+            prefs.edit().putBoolean(enabledKey, false).remove(backupKey).apply()
+            applyState(false, false)
+            setBusy(false)
+            setNotice("$label off. gaussblur_level stays 1 while Live blur in control center is on.")
+            return@withLock
+        }
 
         if (!enabled) {
             val backup = if (prefs.contains(backupKey)) prefs.getString(backupKey, "").orEmpty() else null
@@ -1424,6 +1526,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_CC_BACKUP = "cc_glass_blur_backup"
         private const val PREF_LIVE_ALERT = "live_alert_blur_enabled"
         private const val PREF_LIVE_ALERT_BACKUP = "live_alert_blur_backup"
+        private const val PREF_LIVE_CC_BLUR = "live_cc_blur_enabled"
+        private const val PREF_LIVE_CC_BACKUP_GAUSS = "live_cc_backup_gauss"
+        private const val LIVE_CC_BACKUP_PREFIX = "live_cc_backup_"
+        /** The control center blur flags live in System settings, not in props. */
+        private val LIVE_CC_SETTINGS = listOf("system_material_blur_enable", "animationBlurrySwitch")
         private const val PREF_RESTART_PENDING = "sysui_restart_pending"
         private const val PREF_UPDATE_CHECKED_AT = "update_checked_at"
         private const val PREF_DISMISSED_UPDATE = "update_dismissed_version"

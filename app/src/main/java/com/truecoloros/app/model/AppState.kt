@@ -114,6 +114,8 @@ data class AodUiState(
     val autoRefreshOnOpen: Boolean = true,
     val instantAnimApply: Boolean = false,
     val ccGlassBlur: Boolean = false,
+    /** system_material_blur_enable + animationBlurrySwitch + gaussblur_level, toggled together. */
+    val liveCcBlur: Boolean = false,
     val liveAlertBlur: Boolean = false,
     val restartPending: Boolean = false,
     /** A Blurs action was blocked because no Shizuku/root access is granted. */
