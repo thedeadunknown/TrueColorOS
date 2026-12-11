@@ -72,6 +72,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingApplyAod: Boolean? = null
     private var pendingApplyProp: PendingPropAction? = null
     private var pendingApplyLiveCc: Boolean? = null
+    private var pendingApplyContourGlow: Boolean? = null
     private var pendingRestartSystemUi = false
     /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
     private var verifiedAdbPort: Int? = null
@@ -175,6 +176,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             instantAnimApply = prefs.getBoolean(PREF_INSTANT_ANIM, false),
             ccGlassBlur = prefs.getBoolean(PREF_CC_GLASS, false),
             liveCcBlur = prefs.getBoolean(PREF_LIVE_CC_BLUR, false),
+            contourGlow = prefs.getBoolean(PREF_CONTOUR_GLOW, false),
             liveAlertBlur = prefs.getBoolean(PREF_LIVE_ALERT, false),
             restartPending = prefs.getBoolean(PREF_RESTART_PENDING, false),
             themeMode = themeMode,
@@ -901,10 +903,12 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         val aodPending = pendingApplyAod
         val propPending = pendingApplyProp
         val liveCcPending = pendingApplyLiveCc
+        val contourPending = pendingApplyContourGlow
         val restartQueued = pendingRestartSystemUi
         pendingApplyAod = null
         pendingApplyProp = null
         pendingApplyLiveCc = null
+        pendingApplyContourGlow = null
         pendingRestartSystemUi = false
         uiState = uiState.copy(restartNeedsAccess = false)
 
@@ -927,6 +931,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (liveCcPending != null) {
             setNotice("$grantedMessage Applying Live blur in the control center.")
             performLiveCcBlurToggle(liveCcPending)
+            return
+        }
+        if (contourPending != null) {
+            setNotice("$grantedMessage Applying Contour glow.")
+            performContourGlowToggle(contourPending)
             return
         }
         if (restartQueued) {
@@ -1341,6 +1350,64 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Contour glow is a single System setting: 1 on, and the previous value back when off. */
+    fun setContourGlow(enabled: Boolean) {
+        if (uiState.busy) return
+        viewModelScope.launch { performContourGlowToggle(enabled) }
+    }
+
+    private suspend fun performContourGlowToggle(enabled: Boolean) = shellMutex.withLock {
+        setBusy(true, if (enabled) "Enabling Contour glow…" else "Restoring Contour glow…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            setBusy(false)
+            updateShizukuStatus()
+            uiState = uiState.copy(contourGlow = false)
+            pendingApplyContourGlow = true
+            return@withLock
+        }
+        if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        val previous = prefs.getString(PREF_CONTOUR_GLOW_BACKUP, null)
+        var failure: String? = null
+
+        if (enabled) {
+            if (previous == null) {
+                val current = access.execute("settings get system $SETTING_CONTOUR_GLOW")
+                val value = if (current.isSuccess) current.output.trim() else ""
+                prefs.edit().putString(PREF_CONTOUR_GLOW_BACKUP, value.ifBlank { "null" }).apply()
+            }
+            val result = access.execute("settings put system $SETTING_CONTOUR_GLOW 1")
+            if (!result.isSuccess) {
+                failure = result.output.take(120)
+            } else {
+                val applied = access.execute("settings get system $SETTING_CONTOUR_GLOW")
+                if (!(applied.isSuccess && applied.output.trim() == "1")) failure = "the setting did not change"
+            }
+        } else {
+            val cmd = when {
+                previous == null || previous == "null" -> "settings delete system $SETTING_CONTOUR_GLOW"
+                else -> "settings put system $SETTING_CONTOUR_GLOW $previous"
+            }
+            val result = access.execute(cmd)
+            if (!result.isSuccess) failure = result.output.take(120)
+            prefs.edit().remove(PREF_CONTOUR_GLOW_BACKUP).apply()
+        }
+
+        val on = enabled && failure == null
+        prefs.edit()
+            .putBoolean(PREF_CONTOUR_GLOW, on)
+            .putBoolean(PREF_RESTART_PENDING, true)
+            .apply()
+        uiState = uiState.copy(contourGlow = on, restartPending = true)
+        setBusy(false)
+        when {
+            failure != null -> setNotice("Contour glow failed: $failure", isError = true)
+            enabled -> setNotice("Contour glow on (was ${if (previous.isNullOrEmpty() || previous == "null") "unset" else previous}). Restart SystemUI to apply it.")
+            else -> setNotice("Contour glow off: system_material_stroke_enable restored. Restart SystemUI to apply it.")
+        }
+    }
+
     fun setLiveAlertBlur(enabled: Boolean) = setDebugPropToggle(
         enabled = enabled,
         prop = LIVE_ALERT_PROP,
@@ -1528,6 +1595,9 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_LIVE_ALERT_BACKUP = "live_alert_blur_backup"
         private const val PREF_LIVE_CC_BLUR = "live_cc_blur_enabled"
         private const val PREF_LIVE_CC_BACKUP_GAUSS = "live_cc_backup_gauss"
+        private const val PREF_CONTOUR_GLOW = "contour_glow_enabled"
+        private const val PREF_CONTOUR_GLOW_BACKUP = "contour_glow_backup"
+        private const val SETTING_CONTOUR_GLOW = "system_material_stroke_enable"
         private const val LIVE_CC_BACKUP_PREFIX = "live_cc_backup_"
         /** The control center blur flags live in System settings, not in props. */
         private val LIVE_CC_SETTINGS = listOf("system_material_blur_enable", "animationBlurrySwitch")

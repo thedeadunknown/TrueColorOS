@@ -116,6 +116,8 @@ data class AodUiState(
     val ccGlassBlur: Boolean = false,
     /** system_material_blur_enable + animationBlurrySwitch + gaussblur_level, toggled together. */
     val liveCcBlur: Boolean = false,
+    /** system_material_stroke_enable = 1 draws the contour glow around surfaces. */
+    val contourGlow: Boolean = false,
     val liveAlertBlur: Boolean = false,
     val restartPending: Boolean = false,
     /** A Blurs action was blocked because no Shizuku/root access is granted. */

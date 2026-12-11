@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -153,6 +154,34 @@ fun BlursScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
+                        title = "Contour glow",
+                        summary = if (state.contourGlow) {
+                            "system_material_stroke_enable = 1. Turn off to restore the previous value."
+                        } else {
+                            "Sets system_material_stroke_enable to 1 to draw the contour glow around surfaces."
+                        },
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        checked = state.contourGlow,
+                        onCheckedChange = { enabled ->
+                            when {
+                                !enabled && state.needsAccess -> accessBlocked = true
+                                else -> tempNotice = "Contour glow"
+                            }
+                            viewModel.setContourGlow(enabled)
+                        },
+                    )
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
                         title = "Live alert blur",
                         summary = if (state.liveAlertBlur) {
                             "debug.systemui.anim_level = 1. Turn off to restore the previous value."
@@ -201,7 +230,7 @@ fun BlursScreen(
     WindowDialog(
         show = tempChange != null,
         title = "$tempChange is temporary",
-        summary = "This change lasts until the next reboot. Both keys return to their original values once the device restarts.",
+        summary = "This change lasts until the next reboot. The keys return to their original values once the device restarts, so turn the switch off to restore them now.",
         onDismissRequest = { tempNotice = null },
     ) {
         Row(
