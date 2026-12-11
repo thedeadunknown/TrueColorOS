@@ -91,6 +91,15 @@ fun SettingsScreen(
         RootStatus.UNKNOWN -> "Tap to check or request Root (needed for anim_level)"
     }
 
+    val updateRelease = state.update.release
+    val updateSummary = when {
+        state.update.checking -> "Checking GitHub for a newer build…"
+        state.update.downloaded -> "Update ready · tap to install"
+        updateRelease != null -> "TrueColorOS ${updateRelease.versionName} available · tap to update"
+        state.update.error != null -> "Check failed · tap to retry"
+        else -> "Version ${BuildConfig.VERSION_NAME} · tap to check for updates"
+    }
+
     Scaffold(
         topBar = {
             BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
@@ -244,6 +253,25 @@ fun SettingsScreen(
 
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
+                    ArrowPreference(
+                        title = "App updates",
+                        summary = updateSummary,
+                        startAction = {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        onClick = {
+                            if (state.update.release != null) {
+                                viewModel.openUpdateDialog()
+                            } else {
+                                viewModel.checkForUpdates(manual = true)
+                            }
+                        },
+                    )
                     InfoListRow(
                         title = "About",
                         summary = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}" +

@@ -55,6 +55,12 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 * **Restart SystemUI** button applies blur changes instantly, without a reboot.
 * Every action tells you when it is session-only, and an inline dialog offers the grant flow if access is missing.
 
+### Updates
+
+* The app checks the project's GitHub releases once a day and shows a **notification** when a newer build exists.
+* Tapping it opens an **in-app update sheet** with the release notes, a progress bar and a one-tap download; the APK is verified to belong to TrueColorOS before the system installer opens.
+* Settings → **App updates** lets you check manually at any time.
+
 ## What it changes
 
 | Feature | Key | Value | Survives reboot |
@@ -79,7 +85,7 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
   * the app's own **Wireless ADB pairing** (Android 11+, no extra app, no root), or
   * **Shizuku** (no root needed), or
   * **root** (Magisk, KernelSU, APatch).
-* The app itself needs no special permissions and does no network access.
+* The app itself needs no special permissions to change settings; it only uses the network to check for and download updates from GitHub.
 
 ## Install
 
@@ -121,6 +127,7 @@ app/src/main/java/com/truecoloros/app/
 ├── access/AdbPairingService.kt  foreground pairing notification with the code field
 ├── access/PairAutoService.kt    accessibility helper that reads the code for you
 ├── data/                    AOD keys, on-device spec detection, prefs
+├── update/                  GitHub release check, update notification, APK download
 ├── model/                   UI state and access rules
 └── ui/                      Compose screens, liquid-glass bottom bar, theme
 ```

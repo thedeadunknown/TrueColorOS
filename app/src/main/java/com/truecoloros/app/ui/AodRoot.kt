@@ -44,6 +44,7 @@ import com.truecoloros.app.ui.screens.DeviceScreen
 import com.truecoloros.app.ui.screens.HomeScreen
 import com.truecoloros.app.ui.screens.SettingsScreen
 import com.truecoloros.app.ui.screens.ThemeScreen
+import com.truecoloros.app.ui.screens.UpdateDialog
 import com.truecoloros.app.ui.theme.AodMiuixTheme
 import com.truecoloros.app.ui.theme.LocalIsDarkTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -217,5 +218,11 @@ private fun AodRoot(viewModel: AodViewModel) {
         state = state,
         viewModel = viewModel,
         onDismiss = { viewModel.closeAdbDialog() },
+    )
+
+    UpdateDialog(
+        state = state,
+        viewModel = viewModel,
+        onDismiss = { viewModel.dismissUpdateDialog() },
     )
 }

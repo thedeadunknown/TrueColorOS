@@ -36,8 +36,13 @@ import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.Notice
 import com.truecoloros.app.model.ShizukuStatus
 import com.truecoloros.app.model.ThemeMode
+import com.truecoloros.app.model.UpdateState
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
+import com.truecoloros.app.update.UpdateChecker
+import com.truecoloros.app.update.UpdateInstaller
+import com.truecoloros.app.update.UpdateNotifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,6 +52,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import java.io.File
 
 class AodViewModel(application: Application) : AndroidViewModel(application) {
     /** Set by the activity so the pairing notification can ask for POST_NOTIFICATIONS. */
@@ -67,6 +73,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingRestartSystemUi = false
     /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
     private var verifiedAdbPort: Int? = null
+
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var downloadedUpdate: File? = null
+    private var awaitingInstallPermission = false
 
     /** A blur toggle the user asked for while no shell access was available. */
     private data class PendingPropAction(
@@ -640,6 +651,181 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         adbDiscovery?.stop()
         uiState = uiState.copy(adbConnected = false, adbConnectPort = null)
         setNotice("Wireless ADB disconnected.")
+    }
+
+    // ---- App updates -----------------------------------------------------
+
+    /** Called from the activity on every resume: pairing and updater both settle here. */
+    fun onAppResume() {
+        restoreAdbSession()
+        continuePendingInstall()
+        checkForUpdatesOnLaunch()
+    }
+
+    fun checkForUpdatesOnLaunch() {
+        val lastCheck = prefs.getLong(PREF_UPDATE_CHECKED_AT, 0L)
+        if (System.currentTimeMillis() - lastCheck < UPDATE_CHECK_INTERVAL_MS) return
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (uiState.update.checking) {
+            if (manual) setNotice("Already checking for updates…")
+            return
+        }
+        if (uiState.update.downloading) {
+            uiState = uiState.copy(update = uiState.update.copy(dialogOpen = true))
+            return
+        }
+
+        updateCheckJob?.cancel()
+        uiState = uiState.copy(update = uiState.update.copy(checking = true, error = null))
+        updateCheckJob = viewModelScope.launch {
+            val result = UpdateChecker.fetchLatest()
+            prefs.edit().putLong(PREF_UPDATE_CHECKED_AT, System.currentTimeMillis()).apply()
+            result.fold(
+                onSuccess = { release ->
+                    if (release != null && UpdateChecker.isNewer(
+                            release,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        )
+                    ) {
+                        val dismissed = prefs.getString(PREF_DISMISSED_UPDATE, null)
+                        val open = manual || release.versionName != dismissed
+                        uiState = uiState.copy(
+                            update = UpdateState(
+                                dialogOpen = open,
+                                release = release,
+                            ),
+                        )
+                        if (manual) setNotice("TrueColorOS ${release.versionName} is available.")
+                    } else {
+                        uiState = uiState.copy(update = UpdateState())
+                        if (manual) {
+                            setNotice("You're on the latest version (${BuildConfig.VERSION_NAME}).")
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    val message = error.message ?: "Could not reach GitHub."
+                    uiState = uiState.copy(update = UpdateState(error = message))
+                    if (manual) setNotice("Update check failed: $message", isError = true)
+                },
+            )
+        }
+    }
+
+    fun openUpdateDialog() {
+        val release = uiState.update.release
+        if (release != null &&
+            UpdateChecker.isNewer(release, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+        ) {
+            uiState = uiState.copy(update = uiState.update.copy(dialogOpen = true, error = null))
+        } else {
+            checkForUpdates(manual = true)
+        }
+    }
+
+    /** Notification tapped: show the cached release immediately, otherwise refresh first. */
+    fun openUpdateFromNotification() {
+        val release = uiState.update.release
+        if (release != null && UpdateChecker.isNewer(release, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+            uiState = uiState.copy(update = uiState.update.copy(dialogOpen = true, error = null))
+        } else {
+            checkForUpdates(manual = true)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        uiState.update.release?.let { release ->
+            prefs.edit().putString(PREF_DISMISSED_UPDATE, release.versionName).apply()
+        }
+        uiState = uiState.copy(update = uiState.update.copy(dialogOpen = false))
+    }
+
+    fun startUpdateDownload() {
+        val release = uiState.update.release ?: return
+        if (uiState.update.downloading) return
+        updateDownloadJob?.cancel()
+        downloadedUpdate = null
+        UpdateNotifier.cancel(appContext)
+        uiState = uiState.copy(
+            update = uiState.update.copy(
+                downloading = true,
+                progress = 0f,
+                downloaded = false,
+                error = null,
+                dialogOpen = true,
+            ),
+        )
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                val apk = UpdateInstaller.download(appContext, release) { progress ->
+                    // The downloader reports from an IO thread; keep Compose state on main.
+                    viewModelScope.launch {
+                        uiState = uiState.copy(update = uiState.update.copy(progress = progress))
+                    }
+                }
+                downloadedUpdate = apk
+                uiState = uiState.copy(
+                    update = uiState.update.copy(downloading = false, progress = 1f, downloaded = true),
+                )
+                installDownloadedUpdate()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                uiState = uiState.copy(
+                    update = uiState.update.copy(
+                        downloading = false,
+                        progress = null,
+                        error = error.message ?: "Download failed.",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        uiState = uiState.copy(update = uiState.update.copy(downloading = false, progress = null))
+    }
+
+    fun installDownloadedUpdate() {
+        val apk = downloadedUpdate ?: return
+        if (!apk.exists()) {
+            downloadedUpdate = null
+            uiState = uiState.copy(update = uiState.update.copy(downloaded = false, error = "The update file is gone. Download it again."))
+            return
+        }
+        when (val result = UpdateInstaller.install(appContext, apk)) {
+            UpdateInstaller.InstallResult.Started -> {
+                awaitingInstallPermission = false
+                uiState = uiState.copy(update = uiState.update.copy(downloaded = true, error = null))
+            }
+            UpdateInstaller.InstallResult.NeedsPermission -> {
+                awaitingInstallPermission = true
+                setNotice("Allow TrueColorOS to install unknown apps, then come back — the install continues.")
+            }
+            is UpdateInstaller.InstallResult.Failed -> {
+                awaitingInstallPermission = false
+                uiState = uiState.copy(update = uiState.update.copy(error = result.reason))
+                setNotice(result.reason, isError = true)
+            }
+        }
+    }
+
+    /** After the user grants "install unknown apps", finish the pending install on return. */
+    private fun continuePendingInstall() {
+        if (!awaitingInstallPermission) return
+        awaitingInstallPermission = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !appContext.packageManager.canRequestPackageInstalls()
+        ) {
+            return
+        }
+        installDownloadedUpdate()
     }
 
     /**
@@ -1218,6 +1404,9 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_LIVE_ALERT = "live_alert_blur_enabled"
         private const val PREF_LIVE_ALERT_BACKUP = "live_alert_blur_backup"
         private const val PREF_RESTART_PENDING = "sysui_restart_pending"
+        private const val PREF_UPDATE_CHECKED_AT = "update_checked_at"
+        private const val PREF_DISMISSED_UPDATE = "update_dismissed_version"
+        private const val UPDATE_CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
         private const val CC_BLUR_PROP = "debug.systemui.gaussblur_level"
         private const val LIVE_ALERT_PROP = "debug.systemui.anim_level"
     }

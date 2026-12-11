@@ -3,6 +3,7 @@ package com.truecoloros.app.model
 import com.truecoloros.app.access.RootStatus
 import com.truecoloros.app.data.AnimSettings
 import com.truecoloros.app.data.DeviceInfo
+import com.truecoloros.app.update.UpdateRelease
 
 enum class AccessMode(val label: String) {
     AUTO("Auto"),
@@ -72,6 +73,17 @@ data class Notice(
     val isError: Boolean = false,
 )
 
+/** In-app updater state. The release is kept after the sheet closes so it can be reopened. */
+data class UpdateState(
+    val checking: Boolean = false,
+    val dialogOpen: Boolean = false,
+    val release: UpdateRelease? = null,
+    val downloading: Boolean = false,
+    val progress: Float? = null,
+    val downloaded: Boolean = false,
+    val error: String? = null,
+)
+
 data class AodUiState(
     val accessMode: AccessMode = AccessMode.AUTO,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.CHECKING,
@@ -108,6 +120,7 @@ data class AodUiState(
     val liquidGlassEnabled: Boolean = true,
     // Device & status
     val device: DeviceInfo = DeviceInfo(),
+    val update: UpdateState = UpdateState(),
     val busy: Boolean = false,
     val busyText: String = "",
     val notice: Notice? = null,
