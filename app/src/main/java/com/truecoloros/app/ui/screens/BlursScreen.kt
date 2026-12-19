@@ -70,7 +70,7 @@ fun BlursScreen(
             BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
                 TopAppBar(
                     color = barColor,
-                    title = "Blurs",
+                    title = "Tweaks",
                     scrollBehavior = scrollBehavior,
                 )
             }

@@ -11,9 +11,9 @@ Real Gaussian blur, panoramic always-on display, stacked system animations — o
 
 ## Screenshots
 
-| AOD | Animations | Blurs | Settings |
+| AOD | Animations | Tweaks | Settings |
 | :--: | :--: | :--: | :--: |
-| <img src="docs/aod.jpg" width="230" alt="Always on Display tab with all six keys verified"> | <img src="docs/anims.jpg" width="230" alt="Blur and Anims tab showing Level 1 Flagship"> | <img src="docs/blurs.jpg" width="230" alt="Blurs tab with control center glass blur and live alert blur"> | <img src="docs/settings.jpg" width="230" alt="Settings tab"> |
+| <img src="docs/aod.jpg" width="230" alt="Always on Display tab with all six keys verified"> | <img src="docs/anims.jpg" width="230" alt="Blur and Anims tab showing Level 1 Flagship"> | <img src="docs/blurs.jpg" width="230" alt="Tweaks tab with control center glass blur and live alert blur"> | <img src="docs/settings.jpg" width="230" alt="Settings tab"> |
 
 ---
 
@@ -47,7 +47,7 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 * Shizuku and root stay supported; **Auto** mode uses whichever access is already available.
 * The ADB identity is a normal adb keypair stored in the app's private storage, so a paired device reconnects on its own.
 
-### Blurs
+### Tweaks
 
 * **Control center glass blur and animations** — real glass behind the quick settings panel. Needs **ColorOS 17 or newer**; older builds ignore the key, so the toggle stays locked and says why.
 * **Live blur in control center** — sets `system_material_blur_enable`, `animationBlurrySwitch` and `debug.systemui.gaussblur_level` together for live blur behind the shade.
@@ -97,7 +97,7 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
    * *No typing at all:* enable the TrueColorOS accessibility helper once (Settings → Accessibility → TrueColorOS), then use **Pair automatically**; it opens the dialog and reads the code by itself.
    * *Shizuku:* install [Shizuku](https://shizuku.rikka.app/), start it via Wireless debugging or ADB, then approve the permission prompt.
    * *Root:* grant the superuser prompt when it appears.
-3. Flip a toggle — or open **Blurs** / **Animations** for the rest.
+3. Flip a toggle — or open **Tweaks** / **Animations** for the rest.
 4. Restart SystemUI (or reboot) when the app tells you to, so the new values are picked up.
 
 ## Notes and caveats
@@ -142,7 +142,7 @@ app/src/main/java/com/truecoloros/app/
 | Typing the code manually fails | Enter the code in the **notification**, not in the app: Android cancels the pairing dialog as soon as another app comes to the front, so the app's own window cannot reach it |
 | Pairing notification is silent or missing from the status bar | The pairing notification uses a high-importance channel so it stays out of the silent section. If it is still hidden, allow notifications and status bar icons for TrueColorOS in Settings → Notifications |
 | ADB pairing fails or disconnects | Keep **Wireless debugging** on — the port changes when it is toggled, so re-pair from Settings |
-| Blur set but nothing changed | Tap **Restart SystemUI** on the Blurs tab |
+| Blur set but nothing changed | Tap **Restart SystemUI** on the Tweaks tab |
 | Animations unchanged | Reboot once so the tier applies system-wide |
 | AOD says "Partially active" | Some keys are still `0`; reopen the app to re-verify |
 

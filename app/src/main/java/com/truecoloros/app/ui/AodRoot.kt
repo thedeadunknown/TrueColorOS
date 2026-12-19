@@ -62,7 +62,7 @@ private data class NavTab(
 private val NavTabs = listOf(
     NavTab("AOD", Icons.Filled.Bedtime),
     NavTab("Anims", Icons.Filled.AutoAwesome),
-    NavTab("Blurs", Icons.Filled.BlurOn),
+    NavTab("Tweaks", Icons.Filled.BlurOn),
     NavTab("Settings", Icons.Filled.Settings),
 )
 
