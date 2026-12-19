@@ -57,7 +57,8 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 private data class TweakToggle(
     val title: String,
     val noticeTitle: String,
-    val description: String,
+    val summary: String,
+    val propsInfo: String,
     val icon: ImageVector,
     val checked: Boolean,
     val enabled: Boolean = true,
@@ -81,7 +82,7 @@ fun BlursScreen(
     var accessBlocked by remember { mutableStateOf(false) }
     // Set right after a blur toggle has been written, so the temporary-value notice shows once per change.
     var tempNotice by remember { mutableStateOf<String?>(null) }
-    // Shown when the user presses and holds a toggle row to inspect what it changes.
+    // Shown when the user presses and holds a toggle row to inspect the props/settings it changes.
     var inspectedTweak by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(state.restartNeedsAccess) {
         if (state.restartNeedsAccess) accessBlocked = true
@@ -91,13 +92,16 @@ fun BlursScreen(
         TweakToggle(
             title = "Control center glass blur and animations",
             noticeTitle = "Control center glass blur",
-            description = when {
-                !state.ccGlassSupported ->
-                    "Locked: needs ColorOS 17 or newer. This device runs ${state.device.osLine}."
-                state.ccGlassBlur ->
-                    "debug.systemui.gaussblur_level = 1. Turn off to restore the previous value."
-                else ->
-                    "Sets debug.systemui.gaussblur_level to 1 for real glass blur in the control center."
+            summary = if (!state.ccGlassSupported) {
+                "Locked: needs ColorOS 17 or newer. This device runs ${state.device.osLine}."
+            } else {
+                "Enables real-time glass blur and animations behind the control center."
+            },
+            propsInfo = buildString {
+                if (!state.ccGlassSupported) {
+                    append("Locked on ${state.device.osLine} (needs ColorOS 17+).\n\n")
+                }
+                append("Prop:\n• debug.systemui.gaussblur_level = 1\n\nRestores the previous value when turned off.")
             },
             icon = Icons.Rounded.BlurOn,
             checked = state.ccGlassBlur,
@@ -107,11 +111,8 @@ fun BlursScreen(
         TweakToggle(
             title = "Live blur in control center",
             noticeTitle = "Live blur in control center",
-            description = if (state.liveCcBlur) {
-                "system_material_blur_enable, animationBlurrySwitch and gaussblur_level are 1. Turn off to restore them."
-            } else {
-                "Sets system_material_blur_enable, animationBlurrySwitch and gaussblur_level to 1 for live blur behind the control center."
-            },
+            summary = "Enables live real-time blur behind the control center shade.",
+            propsInfo = "Settings.System:\n• system_material_blur_enable = 1\n• animationBlurrySwitch = 1\n\nProp:\n• debug.systemui.gaussblur_level = 1\n\nRestores each key's previous value (or deletes it if unset) when turned off.",
             icon = Icons.Rounded.WaterDrop,
             checked = state.liveCcBlur,
             onToggle = viewModel::setLiveCcBlur,
@@ -119,11 +120,8 @@ fun BlursScreen(
         TweakToggle(
             title = "Contour glow",
             noticeTitle = "Contour glow",
-            description = if (state.contourGlow) {
-                "system_material_stroke_enable = 1. Turn off to restore the previous value."
-            } else {
-                "Sets system_material_stroke_enable to 1 to draw the contour glow around surfaces."
-            },
+            summary = "Draws a subtle contour glow outline around UI surfaces.",
+            propsInfo = "Settings.System:\n• system_material_stroke_enable = 1\n\nRestores the previous value (or deletes it if unset) when turned off.",
             icon = Icons.Rounded.AutoAwesome,
             checked = state.contourGlow,
             onToggle = viewModel::setContourGlow,
@@ -131,11 +129,8 @@ fun BlursScreen(
         TweakToggle(
             title = "Live alert blur",
             noticeTitle = "Live alert blur",
-            description = if (state.liveAlertBlur) {
-                "debug.systemui.anim_level = 1. Turn off to restore the previous value."
-            } else {
-                "Sets debug.systemui.anim_level to 1 so live alerts render with blur."
-            },
+            summary = "Renders live alerts and notification surfaces with background blur.",
+            propsInfo = "Prop:\n• debug.systemui.anim_level = 1\n\nRestores the previous value when turned off.",
             icon = Icons.Rounded.NotificationsActive,
             checked = state.liveAlertBlur,
             onToggle = viewModel::setLiveAlertBlur,
@@ -172,7 +167,7 @@ fun BlursScreen(
                 TweakSwitchCard(
                     tweak = tweak,
                     held = inspectedTweak?.first == tweak.title,
-                    onHold = { inspectedTweak = tweak.title to tweak.description },
+                    onHold = { inspectedTweak = tweak.title to tweak.propsInfo },
                     onToggle = { enabled ->
                         if (!enabled && state.needsAccess) {
                             accessBlocked = true
@@ -203,44 +198,20 @@ fun BlursScreen(
     }
 
     val heldTweak = inspectedTweak
-    WindowDialog(
+    GotItDialog(
         show = heldTweak != null,
         title = heldTweak?.first.orEmpty(),
         summary = heldTweak?.second.orEmpty(),
-        onDismissRequest = { inspectedTweak = null },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = "Got it",
-                onClick = { inspectedTweak = null },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
+        onDismiss = { inspectedTweak = null },
+    )
 
     val tempChange = tempNotice
-    WindowDialog(
+    GotItDialog(
         show = tempChange != null,
         title = "$tempChange is temporary",
         summary = "This change lasts until the next reboot. The keys return to their original values once the device restarts, so turn the switch off to restore them now.",
-        onDismissRequest = { tempNotice = null },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = "Got it",
-                onClick = { tempNotice = null },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
+        onDismiss = { tempNotice = null },
+    )
 
     WindowDialog(
         show = accessBlocked,
@@ -271,6 +242,33 @@ fun BlursScreen(
 }
 
 @Composable
+private fun GotItDialog(
+    show: Boolean,
+    title: String,
+    summary: String,
+    onDismiss: () -> Unit,
+) {
+    WindowDialog(
+        show = show,
+        title = title,
+        summary = summary,
+        onDismissRequest = onDismiss,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                text = "Got it",
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
 private fun TweakSwitchCard(
     tweak: TweakToggle,
     held: Boolean,
@@ -284,6 +282,7 @@ private fun TweakSwitchCard(
     ) {
         SwitchPreference(
             title = tweak.title,
+            summary = tweak.summary,
             startAction = {
                 Icon(
                     imageVector = tweak.icon,
