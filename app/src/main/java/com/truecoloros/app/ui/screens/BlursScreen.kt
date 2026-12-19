@@ -1,5 +1,7 @@
 package com.truecoloros.app.ui.screens
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
@@ -17,17 +20,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.AccessMode
 import com.truecoloros.app.model.ccGlassSupported
-import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -43,6 +53,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
+
+private data class TweakToggle(
+    val title: String,
+    val noticeTitle: String,
+    val description: String,
+    val icon: ImageVector,
+    val checked: Boolean,
+    val enabled: Boolean = true,
+    val onToggle: (Boolean) -> Unit,
+)
 
 @Composable
 fun BlursScreen(
@@ -61,9 +81,66 @@ fun BlursScreen(
     var accessBlocked by remember { mutableStateOf(false) }
     // Set right after a blur toggle has been written, so the temporary-value notice shows once per change.
     var tempNotice by remember { mutableStateOf<String?>(null) }
+    // Shown when the user presses and holds a toggle row to inspect what it changes.
+    var inspectedTweak by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(state.restartNeedsAccess) {
         if (state.restartNeedsAccess) accessBlocked = true
     }
+
+    val toggles = listOf(
+        TweakToggle(
+            title = "Control center glass blur and animations",
+            noticeTitle = "Control center glass blur",
+            description = when {
+                !state.ccGlassSupported ->
+                    "Locked: needs ColorOS 17 or newer. This device runs ${state.device.osLine}."
+                state.ccGlassBlur ->
+                    "debug.systemui.gaussblur_level = 1. Turn off to restore the previous value."
+                else ->
+                    "Sets debug.systemui.gaussblur_level to 1 for real glass blur in the control center."
+            },
+            icon = Icons.Rounded.BlurOn,
+            checked = state.ccGlassBlur,
+            enabled = state.ccGlassSupported,
+            onToggle = viewModel::setControlCenterGlassBlur,
+        ),
+        TweakToggle(
+            title = "Live blur in control center",
+            noticeTitle = "Live blur in control center",
+            description = if (state.liveCcBlur) {
+                "system_material_blur_enable, animationBlurrySwitch and gaussblur_level are 1. Turn off to restore them."
+            } else {
+                "Sets system_material_blur_enable, animationBlurrySwitch and gaussblur_level to 1 for live blur behind the control center."
+            },
+            icon = Icons.Rounded.WaterDrop,
+            checked = state.liveCcBlur,
+            onToggle = viewModel::setLiveCcBlur,
+        ),
+        TweakToggle(
+            title = "Contour glow",
+            noticeTitle = "Contour glow",
+            description = if (state.contourGlow) {
+                "system_material_stroke_enable = 1. Turn off to restore the previous value."
+            } else {
+                "Sets system_material_stroke_enable to 1 to draw the contour glow around surfaces."
+            },
+            icon = Icons.Rounded.AutoAwesome,
+            checked = state.contourGlow,
+            onToggle = viewModel::setContourGlow,
+        ),
+        TweakToggle(
+            title = "Live alert blur",
+            noticeTitle = "Live alert blur",
+            description = if (state.liveAlertBlur) {
+                "debug.systemui.anim_level = 1. Turn off to restore the previous value."
+            } else {
+                "Sets debug.systemui.anim_level to 1 so live alerts render with blur."
+            },
+            icon = Icons.Rounded.NotificationsActive,
+            checked = state.liveAlertBlur,
+            onToggle = viewModel::setLiveAlertBlur,
+        ),
+    )
 
     Scaffold(
         topBar = {
@@ -91,121 +168,20 @@ fun BlursScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "Control center glass blur and animations",
-                        summary = when {
-                            !state.ccGlassSupported ->
-                                "Locked: needs ColorOS 17 or newer. This device runs ${state.device.osLine}."
-                            state.ccGlassBlur ->
-                                "debug.systemui.gaussblur_level = 1. Turn off to restore the previous value."
-                            else ->
-                                "Sets debug.systemui.gaussblur_level to 1 for real glass blur in the control center."
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = Icons.Rounded.BlurOn,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp),
-                                tint = colorScheme.onBackground,
-                            )
-                        },
-                        checked = state.ccGlassBlur,
-                        enabled = state.ccGlassSupported,
-                        onCheckedChange = { enabled ->
-                            when {
-                                !enabled && state.needsAccess -> accessBlocked = true
-                                else -> tempNotice = "Control center glass blur"
-                            }
-                            viewModel.setControlCenterGlassBlur(enabled)
-                        },
-                    )
-                }
-            }
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "Live blur in control center",
-                        summary = if (state.liveCcBlur) {
-                            "system_material_blur_enable, animationBlurrySwitch and gaussblur_level are 1. Turn off to restore them."
+            items(toggles, key = { it.title }) { tweak ->
+                TweakSwitchCard(
+                    tweak = tweak,
+                    held = inspectedTweak?.first == tweak.title,
+                    onHold = { inspectedTweak = tweak.title to tweak.description },
+                    onToggle = { enabled ->
+                        if (!enabled && state.needsAccess) {
+                            accessBlocked = true
                         } else {
-                            "Sets system_material_blur_enable, animationBlurrySwitch and gaussblur_level to 1 for live blur behind the control center."
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = Icons.Rounded.WaterDrop,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp),
-                                tint = colorScheme.onBackground,
-                            )
-                        },
-                        checked = state.liveCcBlur,
-                        onCheckedChange = { enabled ->
-                            when {
-                                !enabled && state.needsAccess -> accessBlocked = true
-                                else -> tempNotice = "Live blur in control center"
-                            }
-                            viewModel.setLiveCcBlur(enabled)
-                        },
-                    )
-                }
-            }
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "Contour glow",
-                        summary = if (state.contourGlow) {
-                            "system_material_stroke_enable = 1. Turn off to restore the previous value."
-                        } else {
-                            "Sets system_material_stroke_enable to 1 to draw the contour glow around surfaces."
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp),
-                                tint = colorScheme.onBackground,
-                            )
-                        },
-                        checked = state.contourGlow,
-                        onCheckedChange = { enabled ->
-                            when {
-                                !enabled && state.needsAccess -> accessBlocked = true
-                                else -> tempNotice = "Contour glow"
-                            }
-                            viewModel.setContourGlow(enabled)
-                        },
-                    )
-                }
-            }
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "Live alert blur",
-                        summary = if (state.liveAlertBlur) {
-                            "debug.systemui.anim_level = 1. Turn off to restore the previous value."
-                        } else {
-                            "Sets debug.systemui.anim_level to 1 so live alerts render with blur."
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp),
-                                tint = colorScheme.onBackground,
-                            )
-                        },
-                        checked = state.liveAlertBlur,
-                        onCheckedChange = { enabled ->
-                            when {
-                                !enabled && state.needsAccess -> accessBlocked = true
-                                else -> tempNotice = "Live alert blur"
-                            }
-                            viewModel.setLiveAlertBlur(enabled)
-                        },
-                    )
-                }
+                            tempNotice = tweak.noticeTitle
+                        }
+                        tweak.onToggle(enabled)
+                    },
+                )
             }
             item {
                 TextButton(
@@ -223,6 +199,26 @@ fun BlursScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+    }
+
+    val heldTweak = inspectedTweak
+    WindowDialog(
+        show = heldTweak != null,
+        title = heldTweak?.first.orEmpty(),
+        summary = heldTweak?.second.orEmpty(),
+        onDismissRequest = { inspectedTweak = null },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                text = "Got it",
+                onClick = { inspectedTweak = null },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 
@@ -270,6 +266,71 @@ fun BlursScreen(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+@Composable
+private fun TweakSwitchCard(
+    tweak: TweakToggle,
+    held: Boolean,
+    onHold: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onLongPressInfo(onLongPress = onHold),
+    ) {
+        SwitchPreference(
+            title = tweak.title,
+            startAction = {
+                Icon(
+                    imageVector = tweak.icon,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 6.dp),
+                    tint = colorScheme.onBackground,
+                )
+            },
+            checked = tweak.checked,
+            holdDownState = held,
+            enabled = tweak.enabled,
+            onCheckedChange = onToggle,
+        )
+    }
+}
+
+/** Fires [onLongPress] on the Initial pass so disabled rows still respond and tap-toggle is suppressed after hold. */
+private fun Modifier.onLongPressInfo(onLongPress: () -> Unit): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    pointerInput(Unit) {
+        val touchSlop = viewConfiguration.touchSlop
+        val timeoutMs = viewConfiguration.longPressTimeoutMillis
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var held = false
+            try {
+                withTimeout(timeoutMs) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if ((change.position - down.position).getDistance() > touchSlop) break
+                    }
+                }
+            } catch (_: PointerEventTimeoutCancellationException) {
+                held = true
+            }
+            if (held) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnLongPress()
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                    if (event.changes.none { it.pressed }) break
+                }
+            }
         }
     }
 }
