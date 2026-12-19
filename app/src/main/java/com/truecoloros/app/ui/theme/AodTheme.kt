@@ -1,10 +1,10 @@
 package com.truecoloros.app.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +24,18 @@ import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 
+@RequiresApi(Build.VERSION_CODES.S)
+private fun systemDynamicPrimaryColor(context: Context, darkTheme: Boolean): Color {
+    val resId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (darkTheme) android.R.color.system_primary_dark
+        else android.R.color.system_primary_light
+    } else {
+        if (darkTheme) android.R.color.system_accent1_200
+        else android.R.color.system_accent1_600
+    }
+    return Color(context.getColor(resId))
+}
+
 @Composable
 fun AodMiuixTheme(
     state: AodUiState,
@@ -40,10 +52,7 @@ fun AodMiuixTheme(
     val resolvedKeyColor: Color? = when {
         !state.monetEnabled -> null
         state.keyColor != 0 -> Color(state.keyColor)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context).primary
-            else dynamicLightColorScheme(context).primary
-        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> systemDynamicPrimaryColor(context, darkTheme)
         else -> Color(0xFF3182F6)
     }
 
