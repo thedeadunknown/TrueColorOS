@@ -117,7 +117,7 @@ cd TrueColorOS
 ./gradlew assembleRelease
 ```
 
-The APK lands in `app/build/outputs/apk/release/`. Release builds are currently signed with the debug keystore, which is fine for sideloading; supply your own keystore before distributing widely.
+The APK lands in `app/build/outputs/apk/release/`. Release builds read `release.storeFile`, `release.storePassword`, `release.keyAlias`, and `release.keyPassword` from `local.properties` (or `RELEASE_*` environment variables), falling back to the debug keystore if unset.
 
 ## Project layout
 

@@ -1,3 +1,5 @@
+-dontobfuscate
+
 -keep class rikka.shizuku.** { *; }
 
 # BouncyCastle registers JCA algorithms via reflection inside BouncyCastleProvider.
