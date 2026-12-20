@@ -27,8 +27,8 @@ android {
         applicationId = "com.true.coloros"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.2.1"
+        versionCode = 6
+        versionName = "1.2.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
