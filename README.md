@@ -92,6 +92,7 @@ The two `debug.systemui.*` keys are read by SystemUI when it starts, which is wh
 ## Install
 
 1. Download the latest APK from [**Releases**](https://github.com/thedeadunknown/TrueColorOS/releases/latest) and install it (allow installs from your browser or file manager).
+   * *If Google Play Protect blocks the install:* temporarily turn off **Scan apps with Play Protect** (Play Store → Profile → Play Protect → Settings), install the APK, and turn it back on afterward (or install via `adb install`). Play Protect's Enhanced Fraud Protection blocks sideloaded APKs that declare an Accessibility Service (used by the optional auto-pairing helper to read the 6-digit Wireless debugging code) and `REQUEST_INSTALL_PACKAGES` (used by the in-app GitHub updater).
 2. Open the app and give it shell access — tapping **Grant Shizuku, ADB, or root** on the Home tab opens the pairing sheet. Pick whichever suits you:
    * *Wireless ADB (no extra app):* open **Settings → Wireless ADB** in the app and tap **Pair manually via notification**. It opens Developer options and posts a notification with a code field; on the phone open **Developer options → Wireless debugging → Pair device with pairing code**, then type the 6-digit code into the notification — the system dialog stays open while you do. Done — the app keeps its own adb key.
    * *No typing at all:* enable the TrueColorOS accessibility helper once (Settings → Accessibility → TrueColorOS), then use **Pair automatically**; it opens the dialog and reads the code by itself.
@@ -138,6 +139,7 @@ app/src/main/java/com/truecoloros/app/
 
 | Symptom | Fix |
 | --- | --- |
+| Play Protect says "App blocked to protect your device" | Play Protect blocks sideloaded apps declaring `BIND_ACCESSIBILITY_SERVICE` (auto-pairing helper) and `REQUEST_INSTALL_PACKAGES` (in-app updater). Temporarily disable **Scan apps with Play Protect** in Play Store → Play Protect → Settings, install the APK, then re-enable it (or install via `adb install`) |
 | Toggles do nothing / "No shell access" | Pair Wireless ADB, or grant Shizuku / root, from Settings |
 | Typing the code manually fails | Enter the code in the **notification**, not in the app: Android cancels the pairing dialog as soon as another app comes to the front, so the app's own window cannot reach it |
 | Pairing notification is silent or missing from the status bar | The pairing notification uses a high-importance channel so it stays out of the silent section. If it is still hidden, allow notifications and status bar icons for TrueColorOS in Settings → Notifications |
