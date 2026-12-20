@@ -1,18 +1,7 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-
-val localProps = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.isFile) file.inputStream().use(::load)
-}
-
-fun releaseConfigValue(propKey: String, envKey: String): String? =
-    localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
-        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
 
 android {
     // "true" is a Java keyword, so the Kotlin namespace cannot mirror the applicationId.
@@ -39,21 +28,6 @@ android {
         localeFilters += listOf("en")
     }
 
-    signingConfigs {
-        val storePath = releaseConfigValue("release.storeFile", "RELEASE_STORE_FILE")
-        val storePass = releaseConfigValue("release.storePassword", "RELEASE_STORE_PASSWORD")
-        val alias = releaseConfigValue("release.keyAlias", "RELEASE_KEY_ALIAS")
-        val keyPass = releaseConfigValue("release.keyPassword", "RELEASE_KEY_PASSWORD")
-        if (storePath != null && storePass != null && alias != null && keyPass != null) {
-            create("release") {
-                storeFile = rootProject.file(storePath)
-                storePassword = storePass
-                keyAlias = alias
-                keyPassword = keyPass
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -62,7 +36,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
