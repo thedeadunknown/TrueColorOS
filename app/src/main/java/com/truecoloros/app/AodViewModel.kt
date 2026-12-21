@@ -138,6 +138,15 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         updateShizukuStatus()
         AdbBridge.prepare(appContext)
         restoreAdbSession()
+        if (uiState.accessMode == AccessMode.AUTO || uiState.accessMode == AccessMode.ROOT) {
+            viewModelScope.launch {
+                val status = RootBridge.probe()
+                uiState = uiState.copy(rootStatus = status)
+                if (status == RootStatus.GRANTED && uiState.autoRefreshOnOpen) {
+                    refreshAll()
+                }
+            }
+        }
         if (uiState.autoRefreshOnOpen) {
             refreshAll()
         } else {
@@ -441,12 +450,42 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         stopAdbDiscovery()
     }
 
-    /** Home and Blurs grant buttons: ADB pairing is the fastest path; Shizuku and root keep their prompts. */
+    /** Home and Tweaks grant buttons: Root first, then Shizuku if running, then Wireless ADB. */
     fun requestAccess() {
         if (uiState.busy) return
         when (uiState.accessMode) {
             AccessMode.SHIZUKU, AccessMode.ROOT -> grantAccess()
-            AccessMode.AUTO, AccessMode.ADB -> openAdbDialog()
+            AccessMode.ADB -> openAdbDialog()
+            AccessMode.AUTO -> requestAutoAccess()
+        }
+    }
+
+    private fun requestAutoAccess() {
+        viewModelScope.launch {
+            val rootOk = uiState.rootStatus == RootStatus.GRANTED || run {
+                val probed = RootBridge.probe()
+                uiState = uiState.copy(rootStatus = probed)
+                probed == RootStatus.GRANTED
+            }
+            if (rootOk) {
+                runPendingActions("Root access granted.")
+                return@launch
+            }
+            updateShizukuStatus()
+            when (uiState.shizukuStatus) {
+                ShizukuStatus.AUTHORIZED -> runPendingActions("Shizuku access granted.")
+                ShizukuStatus.PERMISSION_REQUIRED -> requestShizukuPermission()
+                ShizukuStatus.NOT_RUNNING,
+                ShizukuStatus.NOT_INSTALLED,
+                ShizukuStatus.CHECKING,
+                -> {
+                    if (prefs.getInt(PREF_ADB_PORT, 0) > 0) {
+                        connectAdbForPending()
+                    } else {
+                        openAdbDialog()
+                    }
+                }
+            }
         }
     }
 
@@ -1020,18 +1059,18 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             AccessMode.AUTO -> {
-                if (uiState.shizukuStatus == ShizukuStatus.AUTHORIZED) {
-                    shizukuAccess
-                } else if (uiState.rootStatus == RootStatus.GRANTED) {
-                    rootAccess
-                } else if (adbAccessAvailable()) {
-                    adbAccess
-                } else {
-                    val probed = RootBridge.probe()
-                    uiState = uiState.copy(rootStatus = probed)
-                    if (probed == RootStatus.GRANTED) {
-                        rootAccess
-                    } else {
+                val rootOk = uiState.rootStatus == RootStatus.GRANTED || (
+                    uiState.rootStatus == RootStatus.UNKNOWN && run {
+                        val probed = RootBridge.probe()
+                        uiState = uiState.copy(rootStatus = probed)
+                        probed == RootStatus.GRANTED
+                    }
+                )
+                when {
+                    rootOk -> rootAccess
+                    uiState.shizukuStatus == ShizukuStatus.AUTHORIZED -> shizukuAccess
+                    adbAccessAvailable() -> adbAccess
+                    else -> {
                         if (allowPrompt && uiState.shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                             ShizukuBridge.requestPermission(SHIZUKU_REQUEST_CODE)
                         }
