@@ -45,6 +45,18 @@ val AodUiState.needsAccess: Boolean
 val AodUiState.ccGlassSupported: Boolean
     get() = (device.osMajor ?: 0) >= 17
 
+val AodUiState.wallpaperBlurUnsupportedReason: String?
+    get() = when {
+        device.launcherBlurProp == "0" ->
+            "Not supported on this phone. Its launcher has this blur turned off."
+        device.lightOsProp.equals("true", ignoreCase = true) ->
+            "Not supported on this phone. Its lighter version of ColorOS skips this blur."
+        else -> null
+    }
+
+val AodUiState.wallpaperBlurSupported: Boolean
+    get() = wallpaperBlurUnsupportedReason == null
+
 /** Home button caption while access is missing; Shizuku is asked first, root second. */
 val AodUiState.grantLabel: String
     get() = when (accessMode) {
@@ -119,6 +131,8 @@ data class AodUiState(
     /** system_material_stroke_enable = 1 draws the contour glow around surfaces. */
     val contourGlow: Boolean = false,
     val liveAlertBlur: Boolean = false,
+    /** animationBlurrySwitch = 1 enables wallpaper blur on supported devices. */
+    val wallpaperBlur: Boolean = false,
     val restartPending: Boolean = false,
     /** A Blurs action was blocked because no Shizuku/root access is granted. */
     val restartNeedsAccess: Boolean = false,

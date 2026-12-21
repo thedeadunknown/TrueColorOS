@@ -38,6 +38,8 @@ import com.truecoloros.app.model.ShizukuStatus
 import com.truecoloros.app.model.ThemeMode
 import com.truecoloros.app.model.UpdateState
 import com.truecoloros.app.model.ccGlassSupported
+import com.truecoloros.app.model.wallpaperBlurSupported
+import com.truecoloros.app.model.wallpaperBlurUnsupportedReason
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import com.truecoloros.app.update.UpdateChecker
@@ -73,6 +75,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingApplyProp: PendingPropAction? = null
     private var pendingApplyLiveCc: Boolean? = null
     private var pendingApplyContourGlow: Boolean? = null
+    private var pendingApplyWallpaperBlur: Boolean? = null
     private var pendingRestartSystemUi = false
     /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
     private var verifiedAdbPort: Int? = null
@@ -178,6 +181,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             liveCcBlur = prefs.getBoolean(PREF_LIVE_CC_BLUR, false),
             contourGlow = prefs.getBoolean(PREF_CONTOUR_GLOW, false),
             liveAlertBlur = prefs.getBoolean(PREF_LIVE_ALERT, false),
+            wallpaperBlur = prefs.getBoolean(PREF_WALLPAPER_BLUR, false),
             restartPending = prefs.getBoolean(PREF_RESTART_PENDING, false),
             themeMode = themeMode,
             monetEnabled = prefs.getBoolean(PREF_MONET, false),
@@ -194,6 +198,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             val info = withContext(Dispatchers.IO) { DeviceInfoReader.read(appContext) }
             uiState = uiState.copy(device = info)
             dropUnsupportedGlassBlur()
+            dropUnsupportedWallpaperBlur()
         }
     }
 
@@ -207,6 +212,16 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             .apply()
         pendingApplyProp = null
         uiState = uiState.copy(ccGlassBlur = false)
+    }
+
+    private fun dropUnsupportedWallpaperBlur() {
+        if (uiState.wallpaperBlurSupported) return
+        if (!uiState.wallpaperBlur && !prefs.getBoolean(PREF_WALLPAPER_BLUR, false)) return
+        prefs.edit()
+            .putBoolean(PREF_WALLPAPER_BLUR, false)
+            .apply()
+        pendingApplyWallpaperBlur = null
+        uiState = uiState.copy(wallpaperBlur = false)
     }
 
     fun dismissNotice() {
@@ -904,11 +919,13 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         val propPending = pendingApplyProp
         val liveCcPending = pendingApplyLiveCc
         val contourPending = pendingApplyContourGlow
+        val wallpaperPending = pendingApplyWallpaperBlur
         val restartQueued = pendingRestartSystemUi
         pendingApplyAod = null
         pendingApplyProp = null
         pendingApplyLiveCc = null
         pendingApplyContourGlow = null
+        pendingApplyWallpaperBlur = null
         pendingRestartSystemUi = false
         uiState = uiState.copy(restartNeedsAccess = false)
 
@@ -936,6 +953,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (contourPending != null) {
             setNotice("$grantedMessage Applying Contour glow.")
             performContourGlowToggle(contourPending)
+            return
+        }
+        if (wallpaperPending != null) {
+            setNotice("$grantedMessage Applying Wallpaper blur.")
+            performWallpaperBlurToggle(wallpaperPending)
             return
         }
         if (restartQueued) {
@@ -1419,6 +1441,57 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         pendingApplyProp = if (pending) PendingPropAction(enabled, LIVE_ALERT_PROP, PREF_LIVE_ALERT, PREF_LIVE_ALERT_BACKUP, "Live alert blur") else null
     }
 
+    /** Wallpaper blur sets animationBlurrySwitch to 1 when on and 0 when off on supported devices. */
+    fun setWallpaperBlur(enabled: Boolean) {
+        if (enabled && !uiState.wallpaperBlurSupported) {
+            setNotice(
+                uiState.wallpaperBlurUnsupportedReason ?: "Wallpaper blur is not supported on this device.",
+                isError = true,
+            )
+            return
+        }
+        if (uiState.busy) return
+        viewModelScope.launch { performWallpaperBlurToggle(enabled) }
+    }
+
+    private suspend fun performWallpaperBlurToggle(enabled: Boolean) = shellMutex.withLock {
+        setBusy(true, if (enabled) "Enabling Wallpaper blur…" else "Disabling Wallpaper blur…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            setBusy(false)
+            updateShizukuStatus()
+            uiState = uiState.copy(wallpaperBlur = false)
+            pendingApplyWallpaperBlur = enabled
+            return@withLock
+        }
+        if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        val target = if (enabled) "1" else "0"
+        var failure: String? = null
+        val result = access.execute("settings put system $SETTING_WALLPAPER_BLUR $target")
+        if (!result.isSuccess) {
+            failure = result.output.take(120)
+        } else {
+            val applied = access.execute("settings get system $SETTING_WALLPAPER_BLUR")
+            if (!(applied.isSuccess && applied.output.trim() == target)) {
+                failure = "the setting did not change"
+            }
+        }
+
+        val on = enabled && failure == null
+        prefs.edit()
+            .putBoolean(PREF_WALLPAPER_BLUR, on)
+            .putBoolean(PREF_RESTART_PENDING, true)
+            .apply()
+        uiState = uiState.copy(wallpaperBlur = on, restartPending = true)
+        setBusy(false)
+        when {
+            failure != null -> setNotice("Wallpaper blur failed: $failure", isError = true)
+            enabled -> setNotice("Wallpaper blur on (animationBlurrySwitch = 1). Restart SystemUI to apply it.")
+            else -> setNotice("Wallpaper blur off (animationBlurrySwitch = 0). Restart SystemUI to apply it.")
+        }
+    }
+
     private fun setDebugPropToggle(
         enabled: Boolean,
         prop: String,
@@ -1620,6 +1693,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_CONTOUR_GLOW = "contour_glow_enabled"
         private const val PREF_CONTOUR_GLOW_BACKUP = "contour_glow_backup"
         private const val SETTING_CONTOUR_GLOW = "system_material_stroke_enable"
+        private const val PREF_WALLPAPER_BLUR = "wallpaper_blur_enabled"
+        private const val SETTING_WALLPAPER_BLUR = "animationBlurrySwitch"
         private const val LIVE_CC_BACKUP_PREFIX = "live_cc_backup_"
         /** The control center blur flags live in System settings, not in props. */
         private val LIVE_CC_SETTINGS = listOf("system_material_blur_enable", "animationBlurrySwitch")

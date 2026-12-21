@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,8 @@ import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.AccessMode
 import com.truecoloros.app.model.ccGlassSupported
+import com.truecoloros.app.model.wallpaperBlurSupported
+import com.truecoloros.app.model.wallpaperBlurUnsupportedReason
 import com.truecoloros.app.model.needsAccess
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -149,6 +152,20 @@ fun BlursScreen(
             icon = Icons.Rounded.NotificationsActive,
             checked = state.liveAlertBlur,
             onToggle = viewModel::setLiveAlertBlur,
+        ),
+        TweakToggle(
+            title = "Wallpaper blur",
+            noticeTitle = "Wallpaper blur",
+            summary = state.wallpaperBlurUnsupportedReason
+                ?: "Works on some supported devices. Enables wallpaper blur in system animations.",
+            propsInfo = buildString {
+                state.wallpaperBlurUnsupportedReason?.let { append("$it\n\n") }
+                append("Settings.System:\n• animationBlurrySwitch = 1\n\nSets animationBlurrySwitch to 0 when turned off.")
+            },
+            icon = Icons.Rounded.Wallpaper,
+            checked = state.wallpaperBlur,
+            enabled = state.wallpaperBlurSupported,
+            onToggle = viewModel::setWallpaperBlur,
         ),
     )
 
