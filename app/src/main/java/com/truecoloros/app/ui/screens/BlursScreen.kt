@@ -51,8 +51,6 @@ import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.AccessMode
 import com.truecoloros.app.model.ccGlassSupported
-import com.truecoloros.app.model.wallpaperBlurSupported
-import com.truecoloros.app.model.wallpaperBlurUnsupportedReason
 import com.truecoloros.app.model.needsAccess
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -156,15 +154,10 @@ fun BlursScreen(
         TweakToggle(
             title = "Wallpaper blur",
             noticeTitle = "Wallpaper blur",
-            summary = state.wallpaperBlurUnsupportedReason
-                ?: "Works on some supported devices. Enables wallpaper blur in system animations.",
-            propsInfo = buildString {
-                state.wallpaperBlurUnsupportedReason?.let { append("$it\n\n") }
-                append("Settings.System:\n• animationBlurrySwitch = 1\n\nSets animationBlurrySwitch to 0 when turned off.")
-            },
+            summary = "Might not work on some devices. Enables wallpaper blur in system animations.",
+            propsInfo = "Settings.System:\n• animationBlurrySwitch = 1\n\nSets animationBlurrySwitch to 0 when turned off.",
             icon = Icons.Rounded.Wallpaper,
             checked = state.wallpaperBlur,
-            enabled = state.wallpaperBlurSupported,
             onToggle = viewModel::setWallpaperBlur,
         ),
     )

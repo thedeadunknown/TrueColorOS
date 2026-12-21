@@ -53,7 +53,7 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 * **Live blur in control center** — sets `system_material_blur_enable`, `animationBlurrySwitch` and `debug.systemui.gaussblur_level` together for live blur behind the shade.
 * **Contour glow** — sets `system_material_stroke_enable` for the glow outline around surfaces.
 * **Live alert blur** — notification and live-alert surfaces render with blur.
-* **Wallpaper blur** — sets `animationBlurrySwitch` (`1` on, `0` off) on supported devices (locked if `ro.launcher.blur.appLaunch` is `0` or `ro.oplus.lightos` is `true`).
+* **Wallpaper blur** — sets `animationBlurrySwitch` (`1` on, `0` off); might not work on some devices.
 * Each toggle **restores the exact previous value** when switched off (including "unset"), never a guess.
 * **Restart SystemUI** button applies blur changes instantly, without a reboot — root kills the process, while Wireless ADB and Shizuku crash it through the activity manager so it restarts on its own.
 * Every action tells you when it is session-only, and an inline dialog offers the grant flow if access is missing.

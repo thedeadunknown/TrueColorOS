@@ -45,18 +45,6 @@ val AodUiState.needsAccess: Boolean
 val AodUiState.ccGlassSupported: Boolean
     get() = (device.osMajor ?: 0) >= 17
 
-val AodUiState.wallpaperBlurUnsupportedReason: String?
-    get() = when {
-        device.launcherBlurProp == "0" ->
-            "Not supported on this phone. Its launcher has this blur turned off."
-        device.lightOsProp.equals("true", ignoreCase = true) ->
-            "Not supported on this phone. Its lighter version of ColorOS skips this blur."
-        else -> null
-    }
-
-val AodUiState.wallpaperBlurSupported: Boolean
-    get() = wallpaperBlurUnsupportedReason == null
-
 /** Home button caption while access is missing; Shizuku is asked first, root second. */
 val AodUiState.grantLabel: String
     get() = when (accessMode) {

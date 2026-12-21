@@ -22,8 +22,6 @@ data class DeviceInfo(
     val display: String = "Unknown",
     val resolution: String = "Unknown",
     val battery: String = "Unknown",
-    val launcherBlurProp: String = "",
-    val lightOsProp: String = "",
 )
 
 object DeviceInfoReader {
@@ -103,8 +101,6 @@ object DeviceInfoReader {
             display = displayLine(context),
             resolution = resolutionLine(context),
             battery = batteryLine(context),
-            launcherBlurProp = property("ro.launcher.blur.appLaunch"),
-            lightOsProp = property("ro.oplus.lightos"),
         )
     }
 

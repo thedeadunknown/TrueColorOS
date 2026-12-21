@@ -38,8 +38,6 @@ import com.truecoloros.app.model.ShizukuStatus
 import com.truecoloros.app.model.ThemeMode
 import com.truecoloros.app.model.UpdateState
 import com.truecoloros.app.model.ccGlassSupported
-import com.truecoloros.app.model.wallpaperBlurSupported
-import com.truecoloros.app.model.wallpaperBlurUnsupportedReason
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
 import com.truecoloros.app.update.UpdateChecker
@@ -198,7 +196,6 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             val info = withContext(Dispatchers.IO) { DeviceInfoReader.read(appContext) }
             uiState = uiState.copy(device = info)
             dropUnsupportedGlassBlur()
-            dropUnsupportedWallpaperBlur()
         }
     }
 
@@ -212,16 +209,6 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             .apply()
         pendingApplyProp = null
         uiState = uiState.copy(ccGlassBlur = false)
-    }
-
-    private fun dropUnsupportedWallpaperBlur() {
-        if (uiState.wallpaperBlurSupported) return
-        if (!uiState.wallpaperBlur && !prefs.getBoolean(PREF_WALLPAPER_BLUR, false)) return
-        prefs.edit()
-            .putBoolean(PREF_WALLPAPER_BLUR, false)
-            .apply()
-        pendingApplyWallpaperBlur = null
-        uiState = uiState.copy(wallpaperBlur = false)
     }
 
     fun dismissNotice() {
@@ -1441,15 +1428,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         pendingApplyProp = if (pending) PendingPropAction(enabled, LIVE_ALERT_PROP, PREF_LIVE_ALERT, PREF_LIVE_ALERT_BACKUP, "Live alert blur") else null
     }
 
-    /** Wallpaper blur sets animationBlurrySwitch to 1 when on and 0 when off on supported devices. */
+    /** Wallpaper blur sets animationBlurrySwitch to 1 when on and 0 when off. */
     fun setWallpaperBlur(enabled: Boolean) {
-        if (enabled && !uiState.wallpaperBlurSupported) {
-            setNotice(
-                uiState.wallpaperBlurUnsupportedReason ?: "Wallpaper blur is not supported on this device.",
-                isError = true,
-            )
-            return
-        }
         if (uiState.busy) return
         viewModelScope.launch { performWallpaperBlurToggle(enabled) }
     }
