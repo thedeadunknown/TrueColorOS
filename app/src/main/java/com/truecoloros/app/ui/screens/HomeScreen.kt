@@ -124,7 +124,7 @@ fun HomeScreen(
             )
             AodPower.OFF -> Tuple5(
                 "Not enabled",
-                "All 6 AOD keys set to 0",
+                "All ${AodSettings.entries.size} AOD keys set to 0",
                 "Off",
                 HeroTone.NEUTRAL,
                 Icons.Rounded.PowerSettingsNew,

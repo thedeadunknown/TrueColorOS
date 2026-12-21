@@ -1112,13 +1112,13 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (enabled) {
             if (mismatch == 0) {
                 val modeTxt = if (uiState.fullScreenAod) "full screen" else "partial screen"
-                setNotice("Always on Display enabled ($modeTxt). All 6 secure keys verified.")
+                setNotice("Always on Display enabled ($modeTxt). All ${pairs.size} secure keys verified.")
             } else {
                 setNotice("$mismatch key(s) kept an unexpected value. Tap Refresh to verify.", isError = true)
             }
         } else {
             if (mismatch == 0) {
-                setNotice("Always on Display disabled. All 6 AOD keys reset to 0.")
+                setNotice("Always on Display disabled. All ${pairs.size} AOD keys reset to 0.")
             } else {
                 setNotice("AOD disabled, but $mismatch key(s) did not reset.", isError = true)
             }

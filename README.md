@@ -26,7 +26,7 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 
 ### Always on Display
 
-* Turns AOD on and off by writing the six secure settings that actually drive it, then **reads them back and verifies all six** — the header only says "Working" when the platform really agreed.
+* Turns AOD on and off by writing the seven secure settings that actually drive it, then **reads them back and verifies all seven** — the header only says "Working" when the platform really agreed.
 * **Full screen** (panoramic lock screen) or **Partial** mode.
 * **All-day panoramic** toggle, independent of the master switch.
 * Per-key breakdown on the Home tab, so nothing is a mystery.
@@ -76,6 +76,7 @@ Mid-range and older OnePlus/Oppo phones often ship with the same SurfaceFlinger 
 | Panoramic AOD | `panoramic_aod_enable` | `1` on, `0` off | Yes |
 | Panoramic support | `oplus_keyguard_panoramic_aod_support` | `1` on, `0` off | Yes |
 | All-day panoramic | `oplus_keyguard_panoramic_aod_all_day_support` | `1` all day, `0` off | Yes |
+| Workshop AOD support | `oplus_keyguard_workshop_aod_support` | `1` on, `0` off | Yes |
 
 The two `debug.systemui.*` keys are read by SystemUI when it starts, which is why a SystemUI restart (or reboot) is needed before you see the effect.
 

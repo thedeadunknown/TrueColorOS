@@ -22,6 +22,7 @@ object AodSettings {
         Entry(PANORAMIC_KEY, "Panoramic AOD", "Enables the panoramic always-on experience.", MASTER_PARTIAL),
         Entry("oplus_keyguard_panoramic_aod_support", "Panoramic support", "Unlocks panoramic AOD support on the lock screen.", MASTER_PARTIAL),
         Entry(ALL_DAY_KEY, "All-day support", "Keeps panoramic AOD available all day.", MASTER_PARTIAL),
+        Entry("oplus_keyguard_workshop_aod_support", "Workshop AOD support", "Unlocks workshop AOD support on the lock screen.", MASTER_PARTIAL),
     )
 
     fun masterValue(fullScreen: Boolean): String = if (fullScreen) MASTER_FULL else MASTER_PARTIAL
