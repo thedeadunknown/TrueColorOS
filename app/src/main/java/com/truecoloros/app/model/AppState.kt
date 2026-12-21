@@ -121,6 +121,8 @@ data class AodUiState(
     val liveAlertBlur: Boolean = false,
     /** animationBlurrySwitch = 1 enables wallpaper blur on supported devices. */
     val wallpaperBlur: Boolean = false,
+    /** Current Smallest width (dp) used by the Tweaks DPI slider & presets. */
+    val smallestWidthDp: Int = 360,
     val restartPending: Boolean = false,
     /** A Blurs action was blocked because no Shizuku/root access is granted. */
     val restartNeedsAccess: Boolean = false,

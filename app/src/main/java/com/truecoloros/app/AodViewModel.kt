@@ -54,6 +54,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class AodViewModel(application: Application) : AndroidViewModel(application) {
     /** Set by the activity so the pairing notification can ask for POST_NOTIFICATIONS. */
@@ -74,6 +76,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingApplyLiveCc: Boolean? = null
     private var pendingApplyContourGlow: Boolean? = null
     private var pendingApplyWallpaperBlur: Boolean? = null
+    private var pendingApplySmallestWidthDp: Int? = null
     private var pendingRestartSystemUi = false
     /** The last port that actually answered `id -u`; mDNS can still advertise stale ones. */
     private var verifiedAdbPort: Int? = null
@@ -180,6 +183,7 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             contourGlow = prefs.getBoolean(PREF_CONTOUR_GLOW, false),
             liveAlertBlur = prefs.getBoolean(PREF_LIVE_ALERT, false),
             wallpaperBlur = prefs.getBoolean(PREF_WALLPAPER_BLUR, false),
+            smallestWidthDp = appContext.resources.configuration.smallestScreenWidthDp.takeIf { it > 0 } ?: 360,
             restartPending = prefs.getBoolean(PREF_RESTART_PENDING, false),
             themeMode = themeMode,
             monetEnabled = prefs.getBoolean(PREF_MONET, false),
@@ -907,12 +911,14 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         val liveCcPending = pendingApplyLiveCc
         val contourPending = pendingApplyContourGlow
         val wallpaperPending = pendingApplyWallpaperBlur
+        val swPending = pendingApplySmallestWidthDp
         val restartQueued = pendingRestartSystemUi
         pendingApplyAod = null
         pendingApplyProp = null
         pendingApplyLiveCc = null
         pendingApplyContourGlow = null
         pendingApplyWallpaperBlur = null
+        pendingApplySmallestWidthDp = null
         pendingRestartSystemUi = false
         uiState = uiState.copy(restartNeedsAccess = false)
 
@@ -945,6 +951,11 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         if (wallpaperPending != null) {
             setNotice("$grantedMessage Applying Wallpaper blur.")
             performWallpaperBlurToggle(wallpaperPending)
+            return
+        }
+        if (swPending != null) {
+            setNotice("$grantedMessage Applying smallest width ${swPending}dp.")
+            performSetSmallestWidth(swPending)
             return
         }
         if (restartQueued) {
@@ -1178,12 +1189,15 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             val parsed = AnimSettings.Level.fromValue(raw)
             val ccRaw = PropReader.getprop(CC_BLUR_PROP)
             val liveRaw = PropReader.getprop(LIVE_ALERT_PROP)
+            val currentSw = appContext.resources.configuration.smallestScreenWidthDp
+                .takeIf { it > 0 } ?: uiState.smallestWidthDp
             uiState = uiState.copy(
                 animLevelRaw = raw,
                 animLevelApplied = parsed,
                 animLevelSelected = parsed ?: uiState.animLevelSelected,
                 ccGlassBlur = ccRaw == "1" && uiState.ccGlassSupported,
                 liveAlertBlur = liveRaw == "1",
+                smallestWidthDp = currentSw,
             )
         }
     }
@@ -1472,6 +1486,56 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Changes Developer Options → Smallest width (dp) immediately via `wm density`. */
+    fun setSmallestWidthDp(targetDp: Int) {
+        if (uiState.busy) return
+        val clamped = targetDp.coerceIn(MIN_SMALLEST_WIDTH_DP, MAX_SMALLEST_WIDTH_DP)
+        viewModelScope.launch { performSetSmallestWidth(clamped) }
+    }
+
+    private suspend fun performSetSmallestWidth(targetDp: Int) = shellMutex.withLock {
+        setBusy(true, "Setting smallest width to ${targetDp}dp…")
+        val access = resolveShellForAod(allowPrompt = true)
+        if (access == null) {
+            setBusy(false)
+            updateShizukuStatus()
+            pendingApplySmallestWidthDp = targetDp
+            return@withLock
+        }
+        if (uiState.restartNeedsAccess) uiState = uiState.copy(restartNeedsAccess = false)
+
+        val infoRes = access.execute("wm size; wm density")
+        val sizeRegex = Regex("""(?:Override|Physical) size:\s*(\d+)x(\d+)""")
+        val sizeMatches = sizeRegex.findAll(infoRes.output).toList()
+        val chosenSize = sizeMatches.lastOrNull()
+        val dm = appContext.resources.displayMetrics
+        val minSidePx = if (chosenSize != null) {
+            minOf(chosenSize.groupValues[1].toInt(), chosenSize.groupValues[2].toInt())
+        } else {
+            minOf(dm.widthPixels, dm.heightPixels)
+        }
+        val physicalDensity = Regex("""Physical density:\s*(\d+)""")
+            .find(infoRes.output)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+        val targetDensity = ((minSidePx * 160f) / targetDp).roundToInt().coerceIn(120, 960)
+        val useReset = physicalDensity != null && abs(targetDensity - physicalDensity) <= 2
+        val cmd = if (useReset) "wm density reset" else "wm density $targetDensity"
+        val res = access.execute(cmd)
+
+        setBusy(false)
+        if (!res.isSuccess) {
+            setNotice("Smallest width failed: ${res.output.take(120)}", isError = true)
+            return@withLock
+        }
+        val appliedDensity = if (useReset && physicalDensity != null) physicalDensity else targetDensity
+        val appliedDp = ((minSidePx * 160f) / appliedDensity).roundToInt()
+        uiState = uiState.copy(smallestWidthDp = appliedDp)
+        setNotice(
+            if (useReset) "Smallest width reset to default (${appliedDp}dp)."
+            else "Smallest width set to ${appliedDp}dp (density $appliedDensity).",
+        )
+    }
+
     private fun setDebugPropToggle(
         enabled: Boolean,
         prop: String,
@@ -1675,6 +1739,8 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val SETTING_CONTOUR_GLOW = "system_material_stroke_enable"
         private const val PREF_WALLPAPER_BLUR = "wallpaper_blur_enabled"
         private const val SETTING_WALLPAPER_BLUR = "animationBlurrySwitch"
+        private const val MIN_SMALLEST_WIDTH_DP = 300
+        private const val MAX_SMALLEST_WIDTH_DP = 600
         private const val LIVE_CC_BACKUP_PREFIX = "live_cc_backup_"
         /** The control center blur flags live in System settings, not in props. */
         private val LIVE_CC_SETTINGS = listOf("system_material_blur_enable", "animationBlurrySwitch")
