@@ -13,7 +13,7 @@ Real Gaussian blur, panoramic always-on display, stacked system animations — o
 
 | AOD | Animations | Tweaks | Settings |
 | :--: | :--: | :--: | :--: |
-| <img src="docs/aod.jpg" width="230" alt="Always on Display tab with all six keys verified"> | <img src="docs/anims.jpg" width="230" alt="Blur and Anims tab showing Level 1 Flagship"> | <img src="docs/blurs.jpg" width="230" alt="Tweaks tab with control center glass blur and live alert blur"> | <img src="docs/settings.jpg" width="230" alt="Settings tab"> |
+| <img src="docs/aod.jpg" width="230" alt="Always on Display tab with AOD keys verified"> | <img src="docs/anims.jpg" width="230" alt="Blur and Anims tab showing Level 1 Flagship"> | <img src="docs/blurs.jpg" width="230" alt="Tweaks tab with blur toggles, wallpaper blur, and smallest width DPI slider"> | <img src="docs/settings.jpg" width="230" alt="Settings tab"> |
 
 ---
 
