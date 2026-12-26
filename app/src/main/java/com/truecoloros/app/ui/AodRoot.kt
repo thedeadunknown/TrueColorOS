@@ -148,7 +148,7 @@ private fun AodRoot(viewModel: AodViewModel) {
         val accentColor = colorScheme.primary
 
         LiquidBottomTabs(
-            selectedTabIndex = { pagerState.currentPage },
+            selectedTabIndex = { pagerState.targetPage },
             onTabSelected = { idx ->
                 scope.launch { pagerState.animateScrollToPage(idx) }
             },

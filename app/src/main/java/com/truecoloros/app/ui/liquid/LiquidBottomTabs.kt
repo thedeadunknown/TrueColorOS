@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -140,6 +141,7 @@ fun LiquidBottomTabs(
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
         var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
+        var isDragging by remember { mutableStateOf(false) }
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -148,11 +150,12 @@ fun LiquidBottomTabs(
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = 78f / 56f,
-                onDragStarted = {},
+                onDragStarted = { isDragging = true },
                 onDragStopped = {
+                    isDragging = false
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
                     currentIndex = targetIndex
-                    animateToValue(targetIndex.toFloat())
+                    updateValue(targetIndex.toFloat())
                     // Only a drag may move the pager. Pager updates must never call back into
                     // onTabSelected, otherwise every page passed mid-animation retargets the jump.
                     if (targetIndex != selectedTabIndex()) {
@@ -173,19 +176,14 @@ fun LiquidBottomTabs(
                 },
             )
         }
-        // Pager -> bar: follow the pager, but never scroll it back from here.
-        LaunchedEffect(Unit) {
+        // Pager -> bar: sync the droplet only when the pager moved independently (tap or swipe).
+        LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { selectedTabIndex() }
                 .collectLatest { index ->
-                    currentIndex = index
-                }
-        }
-        // Bar -> droplet: keep the glass pill in sync for both drags and tab clicks.
-        LaunchedEffect(dampedDragAnimation) {
-            snapshotFlow { currentIndex }
-                .drop(1)
-                .collectLatest { index ->
-                    dampedDragAnimation.animateToValue(index.toFloat())
+                    if (!isDragging && index != currentIndex) {
+                        currentIndex = index
+                        dampedDragAnimation.animateToValue(index.toFloat())
+                    }
                 }
         }
 
