@@ -130,9 +130,11 @@ data class AodUiState(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val monetEnabled: Boolean = false,
     val keyColor: Int = 0,
+    val pureBlack: Boolean = false,
     val blurEnabled: Boolean = true,
     val blurIntensity: Int = 4,
     val liquidGlassEnabled: Boolean = true,
+    val floatingBottomBar: Boolean = false,
     // Device & status
     val device: DeviceInfo = DeviceInfo(),
     val update: UpdateState = UpdateState(),

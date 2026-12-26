@@ -60,8 +60,6 @@ import com.truecoloros.app.model.AccessMode
 import com.truecoloros.app.model.ccGlassSupported
 import com.truecoloros.app.model.needsAccess
 import com.truecoloros.app.ui.theme.LocalIsDarkTheme
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -72,10 +70,10 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.abs
@@ -99,12 +97,7 @@ fun BlursScreen(
     bottomPadding: Dp,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (state.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(state.blurEnabled)
     // Set when an action needs access the app does not have; the dialog explains how to grant it.
     var accessBlocked by remember { mutableStateOf(false) }
     // Set right after a blur toggle has been written, so the temporary-value notice shows once per change.
@@ -177,30 +170,31 @@ fun BlursScreen(
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Tweaks",
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Tweaks",
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = bottomPadding + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollTopAppBar(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = innerPadding.calculateTopPadding() + 12.dp,
+                    bottom = bottomPadding + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             items(toggles, key = { it.title }) { tweak ->
                 TweakSwitchCard(
                     tweak = tweak,
@@ -248,6 +242,7 @@ fun BlursScreen(
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
             }
         }
     }

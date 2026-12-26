@@ -197,10 +197,12 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
             themeMode = themeMode,
             monetEnabled = prefs.getBoolean(PREF_MONET, false),
             keyColor = prefs.getInt(PREF_KEY_COLOR, 0),
+            pureBlack = prefs.getBoolean(PREF_PURE_BLACK, false),
             blurEnabled = prefs.getBoolean(PREF_BLUR, true),
             blurIntensity = prefs.getInt(PREF_BLUR_INTENSITY, DEFAULT_BLUR_INTENSITY)
                 .coerceIn(MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY),
             liquidGlassEnabled = prefs.getBoolean(PREF_LIQUID_GLASS, true),
+            floatingBottomBar = prefs.getBoolean(PREF_FLOATING_BOTTOM_BAR, false),
         )
     }
 
@@ -262,9 +264,19 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         uiState = uiState.copy(blurIntensity = clamped)
     }
 
+    fun setPureBlack(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_PURE_BLACK, enabled).apply()
+        uiState = uiState.copy(pureBlack = enabled)
+    }
+
     fun setLiquidGlassEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(PREF_LIQUID_GLASS, enabled).apply()
         uiState = uiState.copy(liquidGlassEnabled = enabled)
+    }
+
+    fun setFloatingBottomBar(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_FLOATING_BOTTOM_BAR, enabled).apply()
+        uiState = uiState.copy(floatingBottomBar = enabled)
     }
 
     fun setAutoRefreshOnOpen(enabled: Boolean) {
@@ -1759,12 +1771,14 @@ class AodViewModel(application: Application) : AndroidViewModel(application) {
         private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_MONET = "monet_enabled"
         private const val PREF_KEY_COLOR = "key_color"
+        private const val PREF_PURE_BLACK = "pure_black"
         private const val PREF_BLUR = "blur_enabled"
         private const val PREF_BLUR_INTENSITY = "blur_intensity"
         private const val DEFAULT_BLUR_INTENSITY = 4
         private const val MIN_BLUR_INTENSITY = 2
         private const val MAX_BLUR_INTENSITY = 20
         private const val PREF_LIQUID_GLASS = "liquid_glass_enabled"
+        private const val PREF_FLOATING_BOTTOM_BAR = "floating_bottom_bar"
         private const val PREF_AUTO_REFRESH = "auto_refresh_on_open"
         private const val PREF_INSTANT_ANIM = "instant_anim_apply"
         private const val PREF_CC_GLASS = "cc_glass_blur_enabled"

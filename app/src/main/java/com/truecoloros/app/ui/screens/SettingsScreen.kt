@@ -1,6 +1,7 @@
 package com.truecoloros.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,12 +19,7 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -36,8 +32,6 @@ import com.truecoloros.app.access.RootStatus
 import com.truecoloros.app.model.AccessMode
 import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.ShizukuStatus
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -45,13 +39,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -63,12 +57,7 @@ fun SettingsScreen(
     onOpenDevice: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (state.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(state.blurEnabled)
 
     val shizukuSummary = when (state.shizukuStatus) {
         ShizukuStatus.AUTHORIZED -> "Authorized · ${state.shizukuUid ?: "shell"}"
@@ -104,30 +93,31 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Settings",
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Settings",
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = bottomPadding + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollTopAppBar(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = innerPadding.calculateTopPadding() + 12.dp,
+                    bottom = bottomPadding + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
@@ -206,7 +196,8 @@ fun SettingsScreen(
 
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    OverlayDropdownPreference(
+                    GlassDropdownPreference(
+                        backdrop = LocalPageBackdrop.current,
                         title = "Shell access mode",
                         summary = "Shizuku, built-in ADB, or Root for shell access.",
                         items = AccessMode.entries.map { it.label },
@@ -303,6 +294,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Info,
                     )
                 }
+            }
             }
         }
     }

@@ -45,21 +45,19 @@ import androidx.compose.ui.unit.sp
 import com.truecoloros.app.AodViewModel
 import com.truecoloros.app.data.AnimSettings
 import com.truecoloros.app.model.AodUiState
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -69,12 +67,7 @@ fun AnimsScreen(
     bottomPadding: Dp,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (state.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(state.blurEnabled)
 
     val applied = state.animLevelApplied
     val selected = state.animLevelSelected
@@ -100,45 +93,47 @@ fun AnimsScreen(
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Blur & Anims",
-                    actions = {
-                        IconButton(
-                            onClick = {
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Blur & Anims",
+                actions = {
+                    GlassIconButton(
+                        onClick = {
+                            if (!state.busy) {
                                 haptics.tap()
                                 viewModel.readAnimLevel()
-                            },
-                            enabled = !state.busy,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Read prop",
-                                tint = colorScheme.onBackground,
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Read prop",
+                            tint = colorScheme.onBackground.copy(alpha = if (state.busy) 0.4f else 1f),
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = bottomPadding + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollTopAppBar(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = innerPadding.calculateTopPadding() + 12.dp,
+                    bottom = bottomPadding + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             if (state.notice != null) {
                 item {
                     NoticeCard(notice = state.notice, onDismiss = { viewModel.dismissNotice() })
@@ -250,6 +245,7 @@ fun AnimsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                 }
+            }
             }
         }
 

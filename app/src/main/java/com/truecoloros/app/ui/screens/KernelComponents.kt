@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -52,12 +54,61 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.window.WindowDialog
+
+val LocalPageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
+
+/** Native Miuix 0.9.5-rc06 blur backdrop matching KernelSU v3.3.2 BlurExt.kt. */
+@Composable
+fun rememberMiuixBlurBackdrop(enableBlur: Boolean): LayerBackdrop? {
+    if (!enableBlur || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || !isRuntimeShaderSupported()) return null
+    return rememberLayerBackdrop(backgroundColor = colorScheme.surface)
+}
+
+/** Propagates vertical overscroll distance into MiuixScrollBehavior for GlassTopAppBar stretch. */
+@Composable
+fun Modifier.overScrollTopAppBar(scrollBehavior: ScrollBehavior): Modifier {
+    val state = scrollBehavior.state
+    val onOffsetChanged: (Float) -> Unit = remember(state) { { state.overscrollOffset = it } }
+    return overScrollVertical(onOffsetChanged = onOffsetChanged)
+}
+
+/** Exact KernelSU v3.3.2 StatusTagMiuix pill badge. */
+@Composable
+fun StatusTagMiuix(
+    label: String,
+    modifier: Modifier = Modifier,
+    backgroundColor: Color,
+    contentColor: Color,
+) {
+    Box(
+        modifier = modifier.background(
+            color = backgroundColor,
+            shape = RoundedCornerShape(6.dp),
+        ),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            text = label,
+            color = contentColor,
+            fontSize = 9.sp,
+            fontWeight = FontWeight(750),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
 
 enum class HeroTone {
     GREEN,
@@ -78,16 +129,21 @@ fun KernelHeroCard(
     val isDark = LocalIsDarkTheme.current
     val cardColor = when (tone) {
         HeroTone.GREEN -> when {
-            isDynamicColor -> colorScheme.secondaryContainer
+            isDynamicColor -> colorScheme.secondaryContainerVariant
             isDark -> Color(0xFF1A3825)
             else -> Color(0xFFDFFAE4)
         }
         HeroTone.BLUE -> when {
-            isDynamicColor -> colorScheme.secondaryContainer
+            isDynamicColor -> colorScheme.secondaryContainerVariant
             isDark -> Color(0xFF142A42)
             else -> Color(0xFFE3F0FF)
         }
         HeroTone.NEUTRAL -> colorScheme.surfaceContainer
+    }
+    val contentColor = if (isDynamicColor && tone != HeroTone.NEUTRAL) {
+        colorScheme.onSecondaryContainerVariant
+    } else {
+        colorScheme.onSurfaceContainer
     }
     val iconTint = when (tone) {
         HeroTone.GREEN -> if (isDynamicColor) colorScheme.primary.copy(alpha = 0.8f) else Color(0xFF36D167)
@@ -123,7 +179,10 @@ fun KernelHeroCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = cardColor),
+        colors = CardDefaults.defaultColors(
+            color = cardColor,
+            contentColor = contentColor,
+        ),
         onClick = { onClick?.invoke() },
         showIndication = onClick != null,
         pressFeedbackType = PressFeedbackType.Tilt,
@@ -151,32 +210,23 @@ fun KernelHeroCard(
                 Column {
                     Text(
                         text = title,
-                        fontSize = 21.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = subtitle,
-                            fontSize = 14.sp,
-                            color = colorScheme.onSurfaceVariantSummary,
+                            fontSize = 15.sp,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (!tag.isNullOrBlank()) {
                             Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(tagBg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = tag,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = tagText,
-                                )
-                            }
+                            StatusTagMiuix(
+                                label = tag,
+                                backgroundColor = tagBg,
+                                contentColor = tagText,
+                            )
                         }
                     }
                 }
@@ -184,14 +234,13 @@ fun KernelHeroCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 Text(
                     text = footer,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface.copy(alpha = 0.85f),
                 )
             }
         }
@@ -204,45 +253,49 @@ fun InfoListRow(
     summary: String,
     icon: ImageVector? = null,
     leadingText: String? = null,
+    bottomPadding: Dp = 0.dp,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = if (bottomPadding > 0.dp) bottomPadding else 12.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
-                tint = colorScheme.onBackground,
+                contentDescription = title,
+                tint = colorScheme.onSurface,
                 modifier = Modifier
-                    .padding(top = 2.dp, end = 14.dp)
-                    .size(20.dp),
+                    .padding(end = 12.dp)
+                    .size(24.dp),
             )
         } else if (leadingText != null) {
             Text(
                 text = leadingText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = colorScheme.onBackground,
-                modifier = Modifier
-                    .width(34.dp)
-                    .padding(top = 1.dp),
+                color = colorScheme.onSurface,
+                modifier = Modifier.width(36.dp),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 15.5.sp,
+                fontSize = MiuixTheme.textStyles.headline1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = colorScheme.onSurface,
             )
-            Spacer(Modifier.height(2.dp))
             Text(
                 text = summary,
-                fontSize = 13.sp,
+                fontSize = MiuixTheme.textStyles.body2.fontSize,
                 color = colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
@@ -280,32 +333,43 @@ fun BlurredTopBarContainer(
     }
 }
 
+/** Styled after KernelSU v3.3.2 WarningCard.kt (Error & Notice tones with Sink feedback). */
 @Composable
 fun NoticeCard(
     notice: Notice,
     onDismiss: () -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val bg = if (notice.isError) {
-        if (isDark) Color(0xFF3A1A1A) else Color(0xFFFDE8E8)
-    } else {
-        colorScheme.surfaceContainer
+    val bg = when {
+        isDynamicColor && notice.isError -> colorScheme.errorContainer
+        isDynamicColor -> colorScheme.tertiaryContainer
+        isDark && notice.isError -> Color(0xFF310808)
+        isDark -> Color(0xFF3E2F1B)
+        notice.isError -> Color(0xFFF8E2E2)
+        else -> Color(0xFFFFF0DB)
+    }
+    val fg = when {
+        isDynamicColor && notice.isError -> colorScheme.onErrorContainer
+        isDynamicColor -> colorScheme.onTertiaryContainer
+        notice.isError -> Color(0xFFF72727)
+        else -> Color(0xFFF5A623)
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = bg),
+        colors = CardDefaults.defaultColors(color = bg, contentColor = fg),
+        onClick = onDismiss,
+        showIndication = true,
+        pressFeedbackType = PressFeedbackType.Sink,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDismiss)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = notice.text,
-                fontSize = 13.sp,
-                color = colorScheme.onSurface,
+                fontSize = 14.sp,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
@@ -313,7 +377,7 @@ fun NoticeCard(
                 text = "Dismiss",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
-                color = colorScheme.primary,
+                color = fg,
             )
         }
     }

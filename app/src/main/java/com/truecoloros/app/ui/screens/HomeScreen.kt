@@ -1,6 +1,7 @@
 package com.truecoloros.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -35,19 +35,17 @@ import com.truecoloros.app.model.AodUiState
 import com.truecoloros.app.model.ShizukuStatus
 import com.truecoloros.app.model.grantLabel
 import com.truecoloros.app.model.needsAccess
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -57,12 +55,7 @@ fun HomeScreen(
     bottomPadding: Dp,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val surfaceColor = colorScheme.surface
-    val contentBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-    val barColor = if (state.blurEnabled) Color.Transparent else surfaceColor
+    val backdrop = rememberMiuixBlurBackdrop(state.blurEnabled)
     // Access the toggle still needs: Shizuku first, then root.
     val needsAccess = state.needsAccess
 
@@ -74,29 +67,31 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
-                TopAppBar(
-                    color = barColor,
-                    title = "Always on Display",
-                    actions = {
-                        IconButton(
-                            onClick = {
+            GlassTopAppBar(
+                expandable = true,
+                backdrop = backdrop,
+                progressiveBlur = true,
+                title = "Always on Display",
+                actions = {
+                    GlassIconButton(
+                        onClick = {
+                            if (!state.busy) {
                                 appHaptics.tap()
                                 viewModel.refreshAll()
-                            },
-                            enabled = !state.busy,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
-                                tint = colorScheme.onBackground,
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            tint = colorScheme.onBackground.copy(alpha = if (state.busy) 0.4f else 1f),
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
+        popupHost = { },
     ) { innerPadding ->
         val accessFooter = buildString {
             val shizukuOk = state.shizukuStatus == ShizukuStatus.AUTHORIZED
@@ -111,10 +106,11 @@ fun HomeScreen(
             }
         }
 
+        val totalKeys = AodSettings.entries.size
         val (heroTitle, heroSub, heroTag, heroTone, heroIcon) = when (state.power) {
             AodPower.ON -> Tuple5(
                 if (state.fullScreenAod) "Working [Full screen]" else "Working [Partial]",
-                "6 of 6 secure keys verified",
+                "$totalKeys of $totalKeys secure keys verified",
                 if (state.fullScreenAod) "Panoramic" else "Standard",
                 HeroTone.GREEN,
                 Icons.Rounded.CheckCircleOutline,
@@ -128,7 +124,7 @@ fun HomeScreen(
             )
             AodPower.OFF -> Tuple5(
                 "Not enabled",
-                "All ${AodSettings.entries.size} AOD keys set to 0",
+                "All $totalKeys AOD keys set to 0",
                 "Off",
                 HeroTone.NEUTRAL,
                 Icons.Rounded.PowerSettingsNew,
@@ -142,21 +138,21 @@ fun HomeScreen(
             )
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(contentBackdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = bottomPadding + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollTopAppBar(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = innerPadding.calculateTopPadding() + 12.dp,
+                    bottom = bottomPadding + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             if (state.notice != null) {
                 item {
                     NoticeCard(notice = state.notice, onDismiss = { viewModel.dismissNotice() })
@@ -261,6 +257,7 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                 }
+            }
             }
         }
     }
