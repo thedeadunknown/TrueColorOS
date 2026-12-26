@@ -173,6 +173,8 @@ fun BlursScreen(
         ),
     )
 
+    val appHaptics = rememberAppHaptics()
+
     Scaffold(
         topBar = {
             BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
@@ -205,6 +207,7 @@ fun BlursScreen(
                     held = inspectedTweak?.first == tweak.title,
                     onHold = { inspectedTweak = tweak.title to tweak.propsInfo },
                     onToggle = { enabled ->
+                        appHaptics.tick()
                         if (!enabled && state.needsAccess) {
                             accessBlocked = true
                         } else {
@@ -223,6 +226,7 @@ fun BlursScreen(
                             "Command:\n• wm density <dpi> (or wm density reset)\n\nChanges Developer Options → Smallest width immediately without rebooting. Resets to default on reboot."
                     },
                     onApply = { targetDp ->
+                        appHaptics.confirm()
                         if (state.needsAccess) accessBlocked = true
                         viewModel.setSmallestWidthDp(targetDp)
                     },
@@ -236,6 +240,7 @@ fun BlursScreen(
                         else -> "Restart SystemUI"
                     },
                     onClick = {
+                        appHaptics.confirm()
                         if (state.needsAccess) accessBlocked = true
                         viewModel.restartSystemUi()
                     },

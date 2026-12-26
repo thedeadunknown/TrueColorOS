@@ -146,6 +146,7 @@ private fun AodRoot(viewModel: AodViewModel) {
         // Bottom Navigation Bar: floating reflective liquid glass, always on.
         val inactiveColor = if (isDark) Color(0xFFD8D8DC) else Color(0xFF3A3A40)
         val accentColor = colorScheme.primary
+        val haptics = com.truecoloros.app.ui.screens.rememberAppHaptics()
 
         LiquidBottomTabs(
             selectedTabIndex = { pagerState.targetPage },
@@ -168,7 +169,10 @@ private fun AodRoot(viewModel: AodViewModel) {
                 val selected = pagerState.currentPage == idx
                 val tint = if (selected) accentColor else inactiveColor
                 LiquidBottomTab(
-                    onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
+                    onClick = {
+                        haptics.tick()
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
                 ) {
                     Icon(
                         imageVector = tab.icon,

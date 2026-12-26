@@ -96,6 +96,8 @@ fun AnimsScreen(
         AnimSettings.Level.LOW_END, null -> HeroTone.NEUTRAL
     }
 
+    val haptics = rememberAppHaptics()
+
     Scaffold(
         topBar = {
             BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
@@ -104,7 +106,10 @@ fun AnimsScreen(
                     title = "Blur & Anims",
                     actions = {
                         IconButton(
-                            onClick = { viewModel.readAnimLevel() },
+                            onClick = {
+                                haptics.tap()
+                                viewModel.readAnimLevel()
+                            },
                             enabled = !state.busy,
                         ) {
                             Icon(
@@ -148,7 +153,10 @@ fun AnimsScreen(
                     footer = heroFooter,
                     icon = Icons.Rounded.CheckCircleOutline,
                     tone = heroTone,
-                    onClick = { viewModel.readAnimLevel() },
+                    onClick = {
+                        haptics.tap()
+                        viewModel.readAnimLevel()
+                    },
                 )
             }
 
@@ -158,19 +166,28 @@ fun AnimsScreen(
                         level = AnimSettings.Level.FLAGSHIP,
                         icon = Icons.Rounded.AutoAwesome,
                         selected = selected == AnimSettings.Level.FLAGSHIP,
-                        onClick = { viewModel.selectAnimLevel(AnimSettings.Level.FLAGSHIP) },
+                        onClick = {
+                            haptics.tick()
+                            viewModel.selectAnimLevel(AnimSettings.Level.FLAGSHIP)
+                        },
                     )
                     AnimLevelRow(
                         level = AnimSettings.Level.MIDRANGE,
                         icon = Icons.Rounded.Layers,
                         selected = selected == AnimSettings.Level.MIDRANGE,
-                        onClick = { viewModel.selectAnimLevel(AnimSettings.Level.MIDRANGE) },
+                        onClick = {
+                            haptics.tick()
+                            viewModel.selectAnimLevel(AnimSettings.Level.MIDRANGE)
+                        },
                     )
                     AnimLevelRow(
                         level = AnimSettings.Level.LOW_END,
                         icon = Icons.Rounded.Speed,
                         selected = selected == AnimSettings.Level.LOW_END,
-                        onClick = { viewModel.selectAnimLevel(AnimSettings.Level.LOW_END) },
+                        onClick = {
+                            haptics.tick()
+                            viewModel.selectAnimLevel(AnimSettings.Level.LOW_END)
+                        },
                     )
                 }
             }
@@ -182,7 +199,10 @@ fun AnimsScreen(
                         dirty -> "Apply Level ${selected.value} (${selected.shortName})"
                         else -> "Re-apply Level ${selected.value} (${selected.shortName})"
                     },
-                    onClick = { viewModel.applySelectedAnimLevel() },
+                    onClick = {
+                        haptics.confirm()
+                        viewModel.applySelectedAnimLevel()
+                    },
                     enabled = !state.busy,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),
@@ -202,7 +222,10 @@ fun AnimsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { showRebootDialog = true },
+                        onClick = {
+                            haptics.tap()
+                            showRebootDialog = true
+                        },
                     )
                 }
             }

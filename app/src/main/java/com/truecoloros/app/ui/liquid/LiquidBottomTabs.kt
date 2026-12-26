@@ -140,8 +140,10 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
+        val appHaptics = com.truecoloros.app.ui.screens.rememberAppHaptics()
         var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
         var isDragging by remember { mutableStateOf(false) }
+        var lastDragHapticIndex by remember { mutableIntStateOf(selectedTabIndex()) }
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -150,7 +152,11 @@ fun LiquidBottomTabs(
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = 78f / 56f,
-                onDragStarted = { isDragging = true },
+                onDragStarted = {
+                    isDragging = true
+                    lastDragHapticIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    appHaptics.tap()
+                },
                 onDragStopped = {
                     isDragging = false
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
@@ -166,10 +172,14 @@ fun LiquidBottomTabs(
                     }
                 },
                 onDrag = { _, dragAmount ->
-                    updateValue(
-                        (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                    )
+                    val nextValue = (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
+                        .fastCoerceIn(0f, (tabsCount - 1).toFloat())
+                    val hoveredIndex = nextValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    if (hoveredIndex != lastDragHapticIndex) {
+                        lastDragHapticIndex = hoveredIndex
+                        appHaptics.tick()
+                    }
+                    updateValue(nextValue)
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
                     }

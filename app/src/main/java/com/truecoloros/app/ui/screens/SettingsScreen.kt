@@ -100,6 +100,8 @@ fun SettingsScreen(
         else -> "Version ${BuildConfig.VERSION_NAME} · tap to check for updates"
     }
 
+    val haptics = rememberAppHaptics()
+
     Scaffold(
         topBar = {
             BlurredTopBarContainer(contentBackdrop, state.blurEnabled, state.blurIntensity) {
@@ -140,7 +142,10 @@ fun SettingsScreen(
                             )
                         },
                         checked = state.autoRefreshOnOpen,
-                        onCheckedChange = { viewModel.setAutoRefreshOnOpen(it) },
+                        onCheckedChange = {
+                            haptics.tick()
+                            viewModel.setAutoRefreshOnOpen(it)
+                        },
                     )
                     SwitchPreference(
                         title = "Apply prop on tap",
@@ -154,7 +159,10 @@ fun SettingsScreen(
                             )
                         },
                         checked = state.instantAnimApply,
-                        onCheckedChange = { viewModel.setInstantAnimApply(it) },
+                        onCheckedChange = {
+                            haptics.tick()
+                            viewModel.setInstantAnimApply(it)
+                        },
                     )
                 }
             }
@@ -172,7 +180,10 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = onOpenTheme,
+                        onClick = {
+                            haptics.tap()
+                            onOpenTheme()
+                        },
                     )
                     ArrowPreference(
                         title = "Device",
@@ -185,7 +196,10 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = onOpenDevice,
+                        onClick = {
+                            haptics.tap()
+                            onOpenDevice()
+                        },
                     )
                 }
             }
@@ -206,6 +220,7 @@ fun SettingsScreen(
                         },
                         selectedIndex = AccessMode.entries.indexOf(state.accessMode).coerceAtLeast(0),
                         onSelectedIndexChange = { idx ->
+                            haptics.tick()
                             AccessMode.entries.getOrNull(idx)?.let { viewModel.setAccessMode(it) }
                         },
                     )
@@ -220,7 +235,10 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { viewModel.requestShizukuPermission() },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.requestShizukuPermission()
+                        },
                     )
                     ArrowPreference(
                         title = "Wireless ADB",
@@ -233,7 +251,10 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { viewModel.openAdbDialog() },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.openAdbDialog()
+                        },
                     )
                     ArrowPreference(
                         title = "Root access",
@@ -246,7 +267,10 @@ fun SettingsScreen(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { viewModel.grantRoot() },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.grantRoot()
+                        },
                     )
                 }
             }

@@ -66,6 +66,7 @@ fun ThemeScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val isDark = LocalIsDarkTheme.current
+    val haptics = rememberAppHaptics()
 
     Scaffold(
         topBar = {

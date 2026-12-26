@@ -70,6 +70,7 @@ fun HomeScreen(
     var showEasterEgg by remember { mutableStateOf(false) }
     val eggTaps = remember { ArrayDeque<Long>() }
     val haptics = LocalHapticFeedback.current
+    val appHaptics = rememberAppHaptics()
 
     Scaffold(
         topBar = {
@@ -79,7 +80,10 @@ fun HomeScreen(
                     title = "Always on Display",
                     actions = {
                         IconButton(
-                            onClick = { viewModel.refreshAll() },
+                            onClick = {
+                                appHaptics.tap()
+                                viewModel.refreshAll()
+                            },
                             enabled = !state.busy,
                         ) {
                             Icon(
@@ -192,6 +196,7 @@ fun HomeScreen(
                         else -> "Enable Always on Display"
                     },
                     onClick = {
+                        appHaptics.confirm()
                         if (needsAccess) viewModel.requestAccess() else viewModel.toggleAod()
                     },
                     enabled = !state.busy,
@@ -218,7 +223,10 @@ fun HomeScreen(
                             )
                         },
                         checked = state.fullScreenAod,
-                        onCheckedChange = { viewModel.setFullScreenAod(it) },
+                        onCheckedChange = {
+                            appHaptics.tick()
+                            viewModel.setFullScreenAod(it)
+                        },
                     )
                     SwitchPreference(
                         title = "All-day panoramic",
@@ -232,7 +240,10 @@ fun HomeScreen(
                             )
                         },
                         checked = state.allDayPanoramic,
-                        onCheckedChange = { viewModel.setAllDayPanoramic(it) },
+                        onCheckedChange = {
+                            appHaptics.tick()
+                            viewModel.setAllDayPanoramic(it)
+                        },
                     )
                 }
             }

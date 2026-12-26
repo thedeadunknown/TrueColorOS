@@ -421,3 +421,30 @@ fun DeveloperEasterEggDialog(
     }
 }
 
+class AppHaptics(private val view: android.view.View) {
+    /** Light tick for switches, segmented controls, and slider/tab steps. */
+    fun tick() {
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Crisp tap for standard action buttons and navigation rows. */
+    fun tap() {
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    /** Stronger confirmation for primary apply/toggle/restart actions. */
+    fun confirm() {
+        val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.view.HapticFeedbackConstants.CONFIRM
+        } else {
+            android.view.HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(code)
+    }
+}
+
+@Composable
+fun rememberAppHaptics(): AppHaptics {
+    val view = androidx.compose.ui.platform.LocalView.current
+    return remember(view) { AppHaptics(view) }
+}
